@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fffaf0;
+  --foreground: #2d180a;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Subtle woven banig pattern accent for hero & banners */
+.banig-pattern {
+  background-image: radial-gradient(rgba(251, 191, 36, 0.16) 1px, transparent 1px),
+    radial-gradient(rgba(251, 191, 36, 0.1) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-position: 0 0, 10px 10px;
+}
