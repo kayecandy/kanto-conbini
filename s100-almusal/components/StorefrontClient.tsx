@@ -436,6 +436,7 @@ export default function StorefrontClient({
     }
     const target = e.target as HTMLElement | null;
     if (target && target.closest('input, textarea, select')) return;
+    const isDragHandle = Boolean(target?.closest('[data-product-drag-handle]'));
     const scrollEl = e.currentTarget.querySelector(
       '[data-product-scroll]'
     ) as HTMLElement | null;
@@ -445,7 +446,7 @@ export default function StorefrontClient({
       y: touch.clientY,
       time: Date.now(),
       locked: 'none',
-      scrollTop: scrollEl ? scrollEl.scrollTop : 0,
+      scrollTop: isDragHandle ? 0 : scrollEl ? scrollEl.scrollTop : 0,
     };
   }
 
@@ -1359,10 +1360,20 @@ export default function StorefrontClient({
       </main>
 
       {/* Single Unified Fixed Bottom Dock: Cart Bar + Active Order Tracker + Chat Button */}
-      <div className="fixed bottom-3 sm:bottom-4 inset-x-0 px-3 sm:px-4 z-40 pointer-events-none overflow-x-clip">
+      <div
+        className={`fixed inset-x-0 z-40 pointer-events-none overflow-x-clip ${
+          activeOrders.length > 0
+            ? 'bottom-0 lg:bottom-4 px-0 lg:px-4'
+            : 'bottom-3 sm:bottom-4 px-3 sm:px-4'
+        }`}
+      >
         <div className="max-w-[1120px] mx-auto flex flex-col gap-2.5">
           {cartCount > 0 && (
-            <div className="w-full max-w-[980px] mx-auto">
+            <div
+              className={`w-full max-w-[980px] mx-auto ${
+                activeOrders.length > 0 ? 'px-3 lg:px-0' : ''
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -1417,7 +1428,11 @@ export default function StorefrontClient({
               </div>
             )}
 
-            <div className="self-end shrink-0">
+            <div
+              className={`self-end shrink-0 ${
+                activeOrders.length > 0 ? 'px-3 lg:px-0' : ''
+              }`}
+            >
               <LiveChatWidget
                 language={language}
                 inlineToggle
@@ -1544,8 +1559,20 @@ export default function StorefrontClient({
                 onTouchEnd={handleProductTouchEnd}
                 onTouchCancel={handleProductTouchCancel}
                 style={productModalStyle}
-                className="bg-white w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+                className="relative bg-white w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
               >
+              {/* Mobile Swipe-Down Drag Handle */}
+              <div
+                aria-hidden="true"
+                className="absolute top-0 inset-x-0 z-20 flex sm:hidden justify-center pointer-events-none"
+              >
+                <div
+                  data-product-drag-handle
+                  className="pointer-events-auto px-10 pt-2.5 pb-1.5"
+                >
+                  <span className="block w-10 h-1 rounded-full bg-black/25 ring-1 ring-white/40 backdrop-blur-xs" />
+                </div>
+              </div>
               {modalView === 'details' ? (
                 <>
                   {/* Scrollable Hero + Content */}

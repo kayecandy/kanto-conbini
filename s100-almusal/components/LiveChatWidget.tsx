@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageCircle, Send, Trash2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/env';
@@ -456,18 +457,34 @@ export default function LiveChatWidget({
         );
       })()}
 
-      {/* Live Chat Drawer (slide-up/slide-down + swipe down to exit) */}
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-label={t.chatTitle}
-          onTouchStart={handleChatTouchStart}
-          onTouchMove={handleChatTouchMove}
-          onTouchEnd={handleChatTouchEnd}
-          onTouchCancel={handleChatTouchCancel}
-          style={chatDrawerStyle}
-          className="pointer-events-auto fixed bottom-3 right-3 left-3 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col min-h-[55dvh] sm:min-h-0 max-h-[82dvh] sm:max-h-[75dvh]"
-        >
+      {/* Live Chat Drawer (mobile modal with backdrop + swipe down to exit) */}
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal={isMobileViewport || undefined}
+            aria-label={t.chatTitle}
+            onClick={() => {
+              if (isMobileViewport) closeChatAnimated();
+            }}
+            className={`fixed inset-0 z-50 pointer-events-auto sm:pointer-events-none bg-black/55 sm:bg-transparent transition-opacity duration-200 ${
+              chatSwipePhase === 'entering' || chatSwipePhase === 'exiting'
+                ? 'opacity-0 sm:opacity-100'
+                : 'opacity-100'
+            }`}
+          >
+            {/* Full-width / full-height transparent wrapper */}
+            <div className="w-full h-full flex items-end justify-center sm:justify-end p-0 sm:p-4 bg-transparent">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={handleChatTouchStart}
+                onTouchMove={handleChatTouchMove}
+                onTouchEnd={handleChatTouchEnd}
+                onTouchCancel={handleChatTouchCancel}
+                style={chatDrawerStyle}
+                className="pointer-events-auto bg-[#FFFDF9] w-full sm:w-96 rounded-t-3xl sm:rounded-3xl shadow-[0_-10px_28px_rgba(45,24,10,0.08)] sm:shadow-[0_10px_28px_rgba(45,24,10,0.08)] overflow-hidden flex flex-col min-h-[55dvh] sm:min-h-0 max-h-[82dvh] sm:max-h-[75dvh]"
+              >
           {/* Header + Mobile Drag Handle */}
           <div
             data-chat-header
@@ -574,7 +591,7 @@ export default function LiveChatWidget({
           {/* Input */}
           <form
             onSubmit={handleSend}
-            className="p-3 sm:p-2.5 bg-white border-t border-amber-200 flex items-center gap-2 shrink-0"
+            className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-2.5 bg-white border-t border-amber-200 flex items-center gap-2 shrink-0"
           >
             <FloatingInput
               type="text"
@@ -594,8 +611,11 @@ export default function LiveChatWidget({
               <Send className="w-5 h-5 sm:w-4 sm:h-4" />
             </button>
           </form>
-        </div>
-      )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }
