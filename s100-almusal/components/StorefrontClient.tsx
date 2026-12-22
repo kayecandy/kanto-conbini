@@ -74,7 +74,9 @@ import {
   OtpVerifyBox,
 } from '@/components/CustomerModals';
 import { FloatingInput, FloatingTextarea } from '@/components/FloatingField';
-import LiveChatWidget from '@/components/LiveChatWidget';
+import ActiveOrderTrackerBar from '@/components/ActiveOrderTrackerBar';
+import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
+import { createClient } from '@/lib/supabase/client';
 
 interface StorefrontClientProps {
   initialProducts: Product[];
@@ -84,6 +86,7 @@ interface StorefrontClientProps {
   initialOrders: OrderRecord[];
   initialIsLoggedIn: boolean;
   initialIsAdmin: boolean;
+  initialUserId?: string | null;
   isSupabaseConnected: boolean;
   hasNetworkError?: boolean;
   paymentConfig: {
@@ -115,6 +118,7 @@ export default function StorefrontClient({
   initialOrders,
   initialIsLoggedIn,
   initialIsAdmin,
+  initialUserId = null,
   isSupabaseConnected,
   hasNetworkError = false,
   paymentConfig,
@@ -129,6 +133,10 @@ export default function StorefrontClient({
   const [profile, setProfile] = useState<CustomerProfile | null>(initialProfile);
   const [myOrders, setMyOrders] = useState<OrderRecord[]>(initialOrders);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [chatTrigger, setChatTrigger] = useState<LiveChatTrigger | null>(null);
+  const [trackerVisibility, setTrackerVisibility] = useState<
+    'expanded' | 'minimized' | 'hidden'
+  >('hidden');
 
   // Separated Checkout Flow State
   const [checkoutStep, setCheckoutStep] = useState<
@@ -202,6 +210,49 @@ export default function StorefrontClient({
   const [isPending, startTransition] = useTransition();
 
   const t = STOREFRONT_COPY[language];
+
+  const activeOrders = useMemo(
+    () =>
+      myOrders.filter(
+        (o) => o.status !== 'delivered' && o.status !== 'cancelled'
+      ),
+    [myOrders]
+  );
+
+  useEffect(() => {
+    setMyOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    setProfile(initialProfile);
+  }, [initialProfile]);
+
+  // Live Realtime status updates for the customer's active orders
+  useEffect(() => {
+    const activeUserId = profile?.user_id || initialUserId;
+    if (!isSupabaseConnected || !isLoggedIn || !activeUserId) return;
+
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`storefront-orders-${activeUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `user_id=eq.${activeUserId}`,
+        },
+        () => {
+          router.refresh();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isSupabaseConnected, isLoggedIn, profile?.user_id, initialUserId, router]);
 
   useEffect(() => {
     try {
@@ -646,8 +697,19 @@ export default function StorefrontClient({
     });
   }
 
+  const effectiveTrackerVisibility =
+    activeOrders.length > 0 ? trackerVisibility : 'hidden';
+
   return (
-    <div className="min-h-screen pb-28">
+    <div
+      className={`min-h-screen ${
+        effectiveTrackerVisibility === 'expanded' && cartCount > 0
+          ? 'pb-72 lg:pb-48'
+          : effectiveTrackerVisibility === 'expanded'
+          ? 'pb-60 lg:pb-36'
+          : 'pb-28'
+      }`}
+    >
       {/* Network Error Bar (shown if Supabase timed out > 2s or failed) */}
       {hasNetworkError && (
         <div
@@ -735,12 +797,25 @@ export default function StorefrontClient({
             {isLoggedIn ? (
               <Link
                 href="/orders"
-                className="inline-flex items-center gap-1 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
               >
                 <ReceiptText className="w-3.5 h-3.5 text-[#C84B11]" />
-                <span>{t.myOrdersBtn}</span>
-                {myOrders.some((o) => o.status === 'to_pay') && (
-                  <span className="w-2 h-2 rounded-full bg-rose-600" />
+                <span>
+                  {t.myOrdersBtn}
+                  {activeOrders.length > 0 && (
+                    <span className="ml-1 text-[#9A3412]">
+                      ({t.activeOrdersCount(activeOrders.length)})
+                    </span>
+                  )}
+                </span>
+                {activeOrders.length > 0 && (
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      activeOrders.some((o) => o.status === 'to_pay')
+                        ? 'bg-rose-600'
+                        : 'bg-[#D9531E] animate-pulse'
+                    }`}
+                  />
                 )}
               </Link>
             ) : (
@@ -1064,41 +1139,75 @@ export default function StorefrontClient({
         </div>
       </main>
 
-      {/* Sticky Bottom Bayong / Basket Bar */}
-      {cartCount > 0 && (
-        <div className="fixed bottom-4 inset-x-0 px-4 z-30">
-          <div className="max-w-6xl mx-auto">
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmedOrder(null);
-                setCheckoutStep('cart');
-              }}
-              className="w-full bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] rounded-2xl px-5 py-3.5 shadow-xl border border-amber-700/40 flex items-center justify-between cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <div className="bg-[#F59E0B] text-[#2D180A] text-xs font-black px-2.5 py-1 rounded-xl flex items-center gap-1">
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  {cartCount}
+      {/* Single Unified Fixed Bottom Dock: Cart Bar + Active Order Tracker + Chat Button */}
+      <div className="fixed bottom-3 sm:bottom-4 inset-x-0 px-3 sm:px-4 z-40 pointer-events-none">
+        <div className="max-w-[1120px] mx-auto flex flex-col gap-2.5">
+          {cartCount > 0 && (
+            <div className="w-full max-w-[980px] mx-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmedOrder(null);
+                  setCheckoutStep('cart');
+                }}
+                className="pointer-events-auto w-full bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] rounded-2xl px-5 py-3.5 shadow-xl border border-amber-700/40 flex items-center justify-between cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="bg-[#F59E0B] text-[#2D180A] text-xs font-black px-2.5 py-1 rounded-xl flex items-center gap-1">
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    {cartCount}
+                  </div>
+                  <div className="text-left">
+                    <p className="text-sm font-extrabold">
+                      {t.basketTitle}
+                    </p>
+                    <p className="text-[11px] text-amber-200/85">
+                      {t.basketSub}
+                    </p>
+                  </div>
                 </div>
-                <div className="text-left">
-                  <p className="text-sm font-extrabold">
-                    {t.basketTitle}
-                  </p>
-                  <p className="text-[11px] text-amber-200/85">
-                    {t.basketSub}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-2 font-black text-base text-amber-300">
-                <span>₱{cartSubtotal}</span>
-                <ArrowRight className="w-4 h-4" />
+                <div className="flex items-center gap-2 font-black text-base text-amber-300">
+                  <span>₱{cartSubtotal}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </div>
+              </button>
+            </div>
+          )}
+
+          <div className="w-full flex flex-col-reverse lg:flex-row lg:items-end justify-end gap-2.5 lg:gap-3">
+            {activeOrders.length > 0 && (
+              <div
+                className={`min-w-0 ${
+                  effectiveTrackerVisibility === 'expanded'
+                    ? 'w-full lg:flex-1'
+                    : 'self-center lg:self-end'
+                }`}
+              >
+                <ActiveOrderTrackerBar
+                  activeOrders={activeOrders}
+                  products={initialProducts}
+                  language={language}
+                  paymentConfig={paymentConfig}
+                  onMessageKitchen={(orderCode) =>
+                    setChatTrigger({ orderCode, nonce: Date.now() })
+                  }
+                  onOrdersUpdated={(orders) => setMyOrders(orders)}
+                  onVisibilityChange={setTrackerVisibility}
+                />
               </div>
-            </button>
+            )}
+
+            <div className="self-end shrink-0">
+              <LiveChatWidget
+                language={language}
+                inlineToggle
+                openTrigger={chatTrigger}
+              />
+            </div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* First-Time Visit Language Prompt Modal (English / Tagalog) */}
       {showLanguageModal && (
@@ -2905,7 +3014,6 @@ export default function StorefrontClient({
           </div>
         </div>
       )}
-      <LiveChatWidget language={language} liftForCartBar={cartCount > 0} />
     </div>
   );
 }

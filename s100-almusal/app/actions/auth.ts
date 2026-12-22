@@ -21,7 +21,7 @@ async function loadCustomerBundle() {
     supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle(),
     supabase
       .from('orders')
-      .select('*, order_items(id, product_name, unit_price, quantity, options)')
+      .select('*, order_items(id, product_id, product_name, unit_price, quantity, options)')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(30),

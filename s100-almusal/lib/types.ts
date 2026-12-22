@@ -134,6 +134,7 @@ export interface OrderRecord {
   created_at: string;
   order_items?: {
     id: string;
+    product_id?: string | null;
     product_name: string;
     unit_price: number;
     quantity: number;

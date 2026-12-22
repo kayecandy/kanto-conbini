@@ -199,6 +199,37 @@ export interface StorefrontCopy {
   loadingReviews: string;
   noReviewsYetBody: string;
   reviewSavedMsg: string;
+  activeOrdersCount: (count: number) => string;
+  trackerActiveOrder: string;
+  trackerAwaitingRefBadge: string;
+  trackerToPayPill: (amount: number) => string;
+  trackerPaidPill: (amount: number) => string;
+  trackerCodPill: (amount: number) => string;
+  trackerStepPlaced: string;
+  trackerStepPaymentPending: string;
+  trackerStepPaymentSub: string;
+  trackerStepPaymentSent: string;
+  trackerStepPreparing: string;
+  trackerStepOnTheWay: string;
+  trackerStepDelivered: string;
+  trackerCaptionToPay: string;
+  trackerCaptionPending: string;
+  trackerCaptionPreparing: string;
+  trackerCaptionOnTheWay: (dest: string) => string;
+  trackerAttachPaymentBtn: string;
+  trackerMessageKitchenBtn: string;
+  trackerViewDetails: string;
+  trackerHideDetails: string;
+  trackerOpenOrdersPage: string;
+  trackerOrderItemsLabel: string;
+  trackerPaymentLabel: string;
+  trackerNotesLabel: string;
+  trackerDeliverToDoor: string;
+  trackerLobbyPickup: string;
+  trackerMoreItems: (count: number) => string;
+  trackerMinimizeLabel: string;
+  trackerExpandLabel: string;
+  trackerDismissLabel: string;
 }
 
 export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
@@ -431,6 +462,37 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     loadingReviews: 'Loading reviews...',
     noReviewsYetBody: 'No reviews for this item yet. Be the first neighbor to share how it tastes!',
     reviewSavedMsg: 'Thanks for your review!',
+    activeOrdersCount: (count) => `${count} Active`,
+    trackerActiveOrder: 'ACTIVE ORDER',
+    trackerAwaitingRefBadge: 'Awaiting Payment Reference',
+    trackerToPayPill: (amount) => `To Pay • ₱${amount}`,
+    trackerPaidPill: (amount) => `Paid • ₱${amount}`,
+    trackerCodPill: (amount) => `COD • ₱${amount}`,
+    trackerStepPlaced: 'Order Placed',
+    trackerStepPaymentPending: 'Payment Pending',
+    trackerStepPaymentSub: 'Attach Reference',
+    trackerStepPaymentSent: 'Payment Sent',
+    trackerStepPreparing: 'Preparing',
+    trackerStepOnTheWay: 'On the Way',
+    trackerStepDelivered: 'Delivered',
+    trackerCaptionToPay: 'Est. Delivery: 15–20 mins • Waiting for Bank/GCash verification',
+    trackerCaptionPending: 'Est. Delivery: 15–20 mins • Order received in our kitchen',
+    trackerCaptionPreparing: 'Est. Delivery: 15–20 mins • Freshly cooking your breakfast',
+    trackerCaptionOnTheWay: (dest) => `Arriving soon • On the way to ${dest}`,
+    trackerAttachPaymentBtn: 'Attach Payment',
+    trackerMessageKitchenBtn: 'Message Kitchen',
+    trackerViewDetails: 'View Details',
+    trackerHideDetails: 'Hide Details',
+    trackerOpenOrdersPage: 'Open Full Order History',
+    trackerOrderItemsLabel: 'Order Items',
+    trackerPaymentLabel: 'Payment',
+    trackerNotesLabel: 'Kitchen Notes',
+    trackerDeliverToDoor: 'Deliver to Door',
+    trackerLobbyPickup: 'Lobby Pickup',
+    trackerMoreItems: (count) => `+${count} more`,
+    trackerMinimizeLabel: 'Minimize order tracker',
+    trackerExpandLabel: 'Expand order tracker',
+    trackerDismissLabel: 'Dismiss order tracker',
   },
   tl: {
     storeTag: 'Almusal & Tindahan',
@@ -661,5 +723,36 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     loadingReviews: 'Kinukuha ang reviews...',
     noReviewsYetBody: 'Wala pang review para dito. Ikaw na ang maunang mag-share ng feedback!',
     reviewSavedMsg: 'Salamat sa review mo!',
+    activeOrdersCount: (count) => `${count} Active`,
+    trackerActiveOrder: 'ACTIVE ORDER',
+    trackerAwaitingRefBadge: 'Naghihintay ng Payment Ref',
+    trackerToPayPill: (amount) => `To Pay • ₱${amount}`,
+    trackerPaidPill: (amount) => `Bayad • ₱${amount}`,
+    trackerCodPill: (amount) => `COD • ₱${amount}`,
+    trackerStepPlaced: 'Order Placed',
+    trackerStepPaymentPending: 'Payment Pending',
+    trackerStepPaymentSub: 'Mag-attach ng Ref',
+    trackerStepPaymentSent: 'Naipadala ang Bayad',
+    trackerStepPreparing: 'Niluluto',
+    trackerStepOnTheWay: 'Paakyat Na',
+    trackerStepDelivered: 'Nahatid Na',
+    trackerCaptionToPay: 'Est. Delivery: 15–20 mins • Naghihintay ng Bank/GCash verification',
+    trackerCaptionPending: 'Est. Delivery: 15–20 mins • Natanggap na sa aming kusina',
+    trackerCaptionPreparing: 'Est. Delivery: 15–20 mins • Bagong niluluto ang almusal mo',
+    trackerCaptionOnTheWay: (dest) => `Malapit na • Papunta na sa ${dest}`,
+    trackerAttachPaymentBtn: 'Mag-attach ng Bayad',
+    trackerMessageKitchenBtn: 'Message Kusina',
+    trackerViewDetails: 'Tingnan ang Detalye',
+    trackerHideDetails: 'Itago ang Detalye',
+    trackerOpenOrdersPage: 'Buksan ang Orders Ko',
+    trackerOrderItemsLabel: 'Mga Order',
+    trackerPaymentLabel: 'Bayad',
+    trackerNotesLabel: 'Request sa Kusina',
+    trackerDeliverToDoor: 'Hatid sa Pinto',
+    trackerLobbyPickup: 'Lobby Pick-up',
+    trackerMoreItems: (count) => `+${count} pa`,
+    trackerMinimizeLabel: 'I-minimize ang order tracker',
+    trackerExpandLabel: 'Buksan ang order tracker',
+    trackerDismissLabel: 'Isara ang order tracker',
   },
 };

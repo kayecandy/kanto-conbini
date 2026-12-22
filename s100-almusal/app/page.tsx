@@ -22,6 +22,7 @@ export default async function HomePage() {
   let reviewSummaries: Record<string, ProductRatingSummary> = {};
   let isLoggedIn = false;
   let isAdmin = false;
+  let userId: string | null = null;
   let hasNetworkError = false;
 
   if (isConfigured) {
@@ -86,6 +87,7 @@ export default async function HomePage() {
       if (user) {
         isLoggedIn = true;
         isAdmin = isAdminUser(user);
+        userId = user.id;
 
         const [{ data: dbProfile }, { data: dbOrders }] = await Promise.all([
           supabase
@@ -95,7 +97,7 @@ export default async function HomePage() {
             .maybeSingle(),
           supabase
             .from('orders')
-            .select('*, order_items(id, product_name, unit_price, quantity, options)')
+            .select('*, order_items(id, product_id, product_name, unit_price, quantity, options)')
             .eq('user_id', user.id)
             .order('created_at', { ascending: false })
             .limit(30),
@@ -130,6 +132,7 @@ export default async function HomePage() {
       initialOrders={initialOrders}
       initialIsLoggedIn={isLoggedIn}
       initialIsAdmin={isAdmin}
+      initialUserId={userId}
       isSupabaseConnected={isConfigured}
       hasNetworkError={hasNetworkError}
       paymentConfig={paymentConfig}

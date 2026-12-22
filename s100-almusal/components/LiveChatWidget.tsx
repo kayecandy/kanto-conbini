@@ -79,10 +79,14 @@ export interface LiveChatTrigger {
 export default function LiveChatWidget({
   language,
   liftForCartBar = false,
+  liftMode,
+  inlineToggle = false,
   openTrigger,
 }: {
   language: Language;
   liftForCartBar?: boolean;
+  liftMode?: 'none' | 'cart' | 'tracker' | 'tracker_minimized' | 'both';
+  inlineToggle?: boolean;
   openTrigger?: LiveChatTrigger | null;
 }) {
   const t = STOREFRONT_COPY[language];
@@ -238,27 +242,61 @@ export default function LiveChatWidget({
 
   return (
     <>
-      {/* Floating Chat Toggle Button */}
-      {!isOpen && (
-        <button
-          type="button"
-          onClick={() => {
-            setIsOpen(true);
-            setUnreadCount(0);
-          }}
-          className={`fixed right-4 z-40 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer ${
-            liftForCartBar ? 'bottom-24' : 'bottom-5'
-          }`}
-        >
-          <MessageCircle className="w-4 h-4 text-amber-400" />
-          <span>{t.chatButtonLabel}</span>
-          {unreadCount > 0 && (
-            <span className="bg-[#D85422] text-white text-[10px] font-black min-w-5 h-5 px-1.5 rounded-full flex items-center justify-center">
-              {unreadCount}
-            </span>
-          )}
-        </button>
-      )}
+      {/* Floating / Inline Chat Toggle Button */}
+      {!isOpen && (() => {
+        if (inlineToggle) {
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(true);
+                setUnreadCount(0);
+              }}
+              className="pointer-events-auto shrink-0 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-amber-400" />
+              <span>{t.chatButtonLabel}</span>
+              {unreadCount > 0 && (
+                <span className="bg-[#D85422] text-white text-[10px] font-black min-w-5 h-5 px-1.5 rounded-full flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          );
+        }
+
+        const effectiveLift =
+          liftMode ?? (liftForCartBar ? 'cart' : 'none');
+        const bottomPositionClass =
+          effectiveLift === 'both'
+            ? 'bottom-72 sm:bottom-60 lg:bottom-48 xl:bottom-24'
+            : effectiveLift === 'tracker'
+            ? 'bottom-56 sm:bottom-48 lg:bottom-36 xl:bottom-5'
+            : effectiveLift === 'tracker_minimized'
+            ? 'bottom-16 sm:bottom-5'
+            : effectiveLift === 'cart'
+            ? 'bottom-24'
+            : 'bottom-5';
+
+        return (
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(true);
+              setUnreadCount(0);
+            }}
+            className={`fixed right-4 z-40 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer ${bottomPositionClass}`}
+          >
+            <MessageCircle className="w-4 h-4 text-amber-400" />
+            <span>{t.chatButtonLabel}</span>
+            {unreadCount > 0 && (
+              <span className="bg-[#D85422] text-white text-[10px] font-black min-w-5 h-5 px-1.5 rounded-full flex items-center justify-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        );
+      })()}
 
       {/* Live Chat Drawer */}
       {isOpen && (

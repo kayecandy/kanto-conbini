@@ -221,7 +221,7 @@ export async function placeOrderAction(input: CreateOrderInput) {
     supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle(),
     supabase
       .from('orders')
-      .select('*, order_items(id, product_name, unit_price, quantity, options)')
+      .select('*, order_items(id, product_id, product_name, unit_price, quantity, options)')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(30),
@@ -278,7 +278,7 @@ export async function updateMyOrderPaymentAction(input: {
   if (user) {
     const { data: dbOrders } = await supabase
       .from('orders')
-      .select('*, order_items(id, product_name, unit_price, quantity, options)')
+      .select('*, order_items(id, product_id, product_name, unit_price, quantity, options)')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(30);
@@ -335,6 +335,8 @@ export async function updateOrderStatusAction(orderId: string, status: OrderStat
     .eq('id', orderId);
 
   if (error) return { success: false, error: error.message };
+  revalidatePath('/');
+  revalidatePath('/orders');
   revalidatePath('/admin');
   return { success: true };
 }
