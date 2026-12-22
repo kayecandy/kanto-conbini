@@ -22,9 +22,9 @@ import {
   STOREFRONT_COPY,
 } from '@/lib/i18n';
 import { formatOrderItemOptions } from '@/lib/options';
-import { loginCustomerAction, logoutCustomerAction } from '@/app/actions/auth';
+import { logoutCustomerAction } from '@/app/actions/auth';
 import { updateMyOrderPaymentAction } from '@/app/actions/store';
-import { OtpVerifyBox } from '@/components/CustomerModals';
+import { CustomerLoginForm, OtpVerifyBox } from '@/components/CustomerModals';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
 
 interface OrdersPageClientProps {
@@ -65,11 +65,6 @@ export default function OrdersPageClient({
   const [isLoggedIn, setIsLoggedIn] = useState(initialIsLoggedIn);
   const [profile, setProfile] = useState<CustomerProfile | null>(initialProfile);
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
-
-  // Login form state (when visiting /orders logged out)
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginError, setLoginError] = useState<string | null>(null);
 
   // Payment update state per order
   const [refInputs, setRefInputs] = useState<Record<string, string>>({});
@@ -140,23 +135,6 @@ export default function OrdersPageClient({
     await navigator.clipboard.writeText(value);
     setCopiedId(key);
     setTimeout(() => setCopiedId(null), 1800);
-  }
-
-  function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoginError(null);
-    startTransition(async () => {
-      const res = await loginCustomerAction(username, password);
-      if (!res.success) {
-        setLoginError(res.error || 'Login failed');
-        return;
-      }
-      setIsLoggedIn(true);
-      setProfile(res.profile ?? null);
-      setOrders(res.orders ?? []);
-      setPassword('');
-      router.refresh();
-    });
   }
 
   function handleLogout() {
@@ -317,38 +295,15 @@ export default function OrdersPageClient({
               </p>
             </div>
 
-            <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t.usernamePlaceholder}
-                className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-              />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.passwordPlaceholder}
-                className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-              />
-
-              {loginError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
-                  {loginError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={isPending}
-                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3 rounded-2xl text-sm cursor-pointer"
-              >
-                {isPending ? t.loggingIn : t.loginSubmit}
-              </button>
-            </form>
+            <CustomerLoginForm
+              language={language}
+              onLoggedIn={(prof, loadedOrders) => {
+                setIsLoggedIn(true);
+                setProfile(prof);
+                setOrders(loadedOrders);
+                router.refresh();
+              }}
+            />
           </div>
         ) : (
           <>

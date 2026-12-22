@@ -19,6 +19,17 @@ function generateSixDigitOtp(): string {
   return String(100000 + (arr[0] % 900000));
 }
 
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('639')) {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.length === 10 && digits.startsWith('9')) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
 function formatOptions(
   options: Record<string, string | boolean | null> | null
 ): string {
@@ -170,6 +181,203 @@ Deno.serve(async (req) => {
       );
     }
     return jsonResponse({ ok: true, telegramSent: true });
+  }
+
+  // Public mobile-number OTP login: Step 1 (request/resend 6-digit OTP via Telegram)
+  if (action === 'login_otp_request') {
+    const normalizedPhone = normalizePhone(String(payload.phone ?? ''));
+    if (normalizedPhone.length < 10 || normalizedPhone.length > 13) {
+      return jsonResponse(
+        { error: 'Please enter a valid mobile number (e.g. 0917...)' },
+        400
+      );
+    }
+
+    const { data: profiles, error: profilesErr } = await adminClient
+      .from('profiles')
+      .select(
+        'user_id, username, full_name, tower, unit_number, contact_number, phone_verified, created_at'
+      )
+      .order('phone_verified', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (profilesErr) {
+      return jsonResponse({ error: 'Could not look up mobile number.' }, 500);
+    }
+
+    const profile = (profiles ?? []).find(
+      (p) => normalizePhone(String(p.contact_number ?? '')) === normalizedPhone
+    );
+
+    if (!profile) {
+      return jsonResponse(
+        {
+          error:
+            'No account found with that mobile number. Place your first order to create an account!',
+        },
+        404
+      );
+    }
+
+    const { data: existingOtp } = await adminClient
+      .from('signup_otps')
+      .select('created_at')
+      .eq('user_id', profile.user_id)
+      .maybeSingle();
+
+    if (
+      existingOtp?.created_at &&
+      Date.now() - new Date(existingOtp.created_at).getTime() < 20_000
+    ) {
+      return jsonResponse(
+        {
+          error:
+            'OTP was just requested. Please wait 20 seconds before requesting again.',
+        },
+        429
+      );
+    }
+
+    const otpCode = generateSixDigitOtp();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    const { error: otpError } = await adminClient.from('signup_otps').upsert(
+      {
+        user_id: profile.user_id,
+        otp_code: otpCode,
+        expires_at: expiresAt,
+        attempts: 0,
+        created_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+
+    if (otpError) {
+      return jsonResponse({ error: 'Could not create login OTP.' }, 500);
+    }
+
+    const isResend = Boolean(payload.is_resend);
+    const infoMessage = [
+      isResend
+        ? '🔁 LOGIN OTP RESEND — Sinag S100'
+        : '📲 MOBILE LOGIN OTP — Sinag S100',
+      `👤 ${profile.full_name} (@${profile.username})`,
+      `📍 Sunshine 100 • ${profile.tower} - Unit ${profile.unit_number}`,
+      `📱 Mobile: ${profile.contact_number}`,
+      `🔐 Login OTP: ${otpCode} (valid 15 mins)`,
+      `👇 Copy & text the next message to ${profile.contact_number}:`,
+    ].join('\n');
+
+    const smsTemplate = `Magandang araw! Your Sinag S100 login code is: ${otpCode}. Enter this code on the Sinag S100 site to log in. Valid for 15 minutes. Salamat, Kapitbahay!`;
+
+    const tg = await sendTelegramMessage(infoMessage);
+    if (tg.sent) {
+      await sendTelegramMessage(smsTemplate);
+    } else {
+      return jsonResponse(
+        { error: 'Could not send login OTP right now. Please try again.' },
+        502
+      );
+    }
+
+    return jsonResponse({ ok: true, telegramSent: true });
+  }
+
+  // Public mobile-number OTP login: Step 2 (verify 6-digit OTP & mint single-use Auth link token)
+  if (action === 'login_otp_verify') {
+    const normalizedPhone = normalizePhone(String(payload.phone ?? ''));
+    const inputCode = String(payload.code ?? '').trim();
+
+    if (normalizedPhone.length < 10 || normalizedPhone.length > 13) {
+      return jsonResponse({ error: 'Invalid mobile number.' }, 400);
+    }
+    if (!/^\d{6}$/.test(inputCode)) {
+      return jsonResponse({ error: 'Please enter the 6-digit OTP code.' }, 400);
+    }
+
+    const { data: profiles } = await adminClient
+      .from('profiles')
+      .select('user_id, contact_number, phone_verified, created_at')
+      .order('phone_verified', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    const profile = (profiles ?? []).find(
+      (p) => normalizePhone(String(p.contact_number ?? '')) === normalizedPhone
+    );
+
+    if (!profile) {
+      return jsonResponse({ error: 'Account not found for that mobile number.' }, 404);
+    }
+
+    const { data: otpRow, error: fetchError } = await adminClient
+      .from('signup_otps')
+      .select('otp_code, expires_at, attempts')
+      .eq('user_id', profile.user_id)
+      .single();
+
+    if (fetchError || !otpRow) {
+      return jsonResponse(
+        { error: 'No active login OTP found. Request a new code.' },
+        400
+      );
+    }
+
+    if (otpRow.attempts >= 5) {
+      return jsonResponse(
+        { error: 'Too many incorrect attempts. Request a new OTP code.' },
+        429
+      );
+    }
+
+    if (new Date(otpRow.expires_at).getTime() < Date.now()) {
+      return jsonResponse(
+        { error: 'OTP expired. Tap Resend OTP for a new code.' },
+        400
+      );
+    }
+
+    if (otpRow.otp_code !== inputCode) {
+      await adminClient
+        .from('signup_otps')
+        .update({ attempts: otpRow.attempts + 1 })
+        .eq('user_id', profile.user_id);
+      return jsonResponse({ error: 'Incorrect OTP code. Please try again.' }, 400);
+    }
+
+    // Consume OTP and mark phone verified
+    await adminClient
+      .from('profiles')
+      .update({ phone_verified: true })
+      .eq('user_id', profile.user_id);
+    await adminClient
+      .from('signup_otps')
+      .delete()
+      .eq('user_id', profile.user_id);
+
+    const { data: userData, error: userErr } =
+      await adminClient.auth.admin.getUserById(profile.user_id);
+
+    if (userErr || !userData?.user?.email) {
+      return jsonResponse({ error: 'Could not load account credentials.' }, 500);
+    }
+
+    const { data: linkData, error: linkErr } =
+      await adminClient.auth.admin.generateLink({
+        type: 'magiclink',
+        email: userData.user.email,
+      });
+
+    if (linkErr || !linkData?.properties?.hashed_token) {
+      return jsonResponse(
+        { error: 'Could not create login session. Please try again.' },
+        500
+      );
+    }
+
+    return jsonResponse({
+      ok: true,
+      token_hash: linkData.properties.hashed_token,
+    });
   }
 
   if (!authHeader) {

@@ -36,6 +36,25 @@ async function loadCustomerBundle() {
   };
 }
 
+async function extractFunctionError(
+  error: unknown,
+  fallback: string
+): Promise<string> {
+  if (error && typeof error === 'object' && 'context' in error) {
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const body = (await ctx.json()) as { error?: string };
+        if (body?.error) return String(body.error);
+      } catch {
+        // Ignore parse failures
+      }
+    }
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 export async function loginCustomerAction(username: string, password: string) {
   const { isConfigured } = getSupabaseEnv();
   if (!isConfigured) {
@@ -161,7 +180,10 @@ export async function verifyCustomerOtpAction(code: string) {
   });
 
   if (error) {
-    return { success: false, error: error.message || 'Could not verify OTP.' };
+    return {
+      success: false,
+      error: await extractFunctionError(error, 'Could not verify OTP.'),
+    };
   }
 
   if (data?.error) {
@@ -169,6 +191,7 @@ export async function verifyCustomerOtpAction(code: string) {
   }
 
   revalidatePath('/');
+  revalidatePath('/orders');
   return { success: true };
 }
 
@@ -179,7 +202,10 @@ export async function resendCustomerOtpAction() {
   });
 
   if (error) {
-    return { success: false, error: error.message || 'Could not resend OTP.' };
+    return {
+      success: false,
+      error: await extractFunctionError(error, 'Could not resend OTP.'),
+    };
   }
 
   if (data?.error) {
@@ -187,4 +213,98 @@ export async function resendCustomerOtpAction() {
   }
 
   return { success: true };
+}
+
+export async function requestMobileLoginOtpAction(
+  phone: string,
+  isResend = false
+) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Supabase is not configured.' };
+  }
+
+  const trimmed = phone.trim();
+  if (!trimmed) {
+    return { success: false, error: 'Please enter your mobile number.' };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke('notify-telegram', {
+    body: {
+      action: 'login_otp_request',
+      phone: trimmed,
+      is_resend: isResend,
+    },
+  });
+
+  if (error) {
+    return {
+      success: false,
+      error: await extractFunctionError(error, 'Could not send login OTP.'),
+    };
+  }
+
+  if (data?.error) {
+    return { success: false, error: String(data.error) };
+  }
+
+  return { success: true };
+}
+
+export async function verifyMobileLoginOtpAction(phone: string, code: string) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Supabase is not configured.' };
+  }
+
+  const trimmedPhone = phone.trim();
+  const trimmedCode = code.trim();
+  if (!trimmedPhone || !/^\d{6}$/.test(trimmedCode)) {
+    return { success: false, error: 'Please enter your 6-digit login OTP.' };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke('notify-telegram', {
+    body: {
+      action: 'login_otp_verify',
+      phone: trimmedPhone,
+      code: trimmedCode,
+    },
+  });
+
+  if (error) {
+    return {
+      success: false,
+      error: await extractFunctionError(error, 'Could not verify login OTP.'),
+    };
+  }
+
+  if (data?.error || !data?.token_hash) {
+    return {
+      success: false,
+      error: String(data?.error || 'Could not complete mobile login.'),
+    };
+  }
+
+  const { error: sessionError } = await supabase.auth.verifyOtp({
+    token_hash: String(data.token_hash),
+    type: 'magiclink',
+  });
+
+  if (sessionError) {
+    return {
+      success: false,
+      error: sessionError.message || 'Could not start session.',
+    };
+  }
+
+  const bundle = await loadCustomerBundle();
+  revalidatePath('/');
+  revalidatePath('/orders');
+  return {
+    success: true,
+    profile: bundle.profile,
+    orders: bundle.orders,
+  };
 }

@@ -116,6 +116,14 @@ export interface StorefrontCopy {
   loginModalSubtitle: string;
   loggingIn: string;
   loginSubmit: string;
+  loginTabMobile: string;
+  loginTabPassword: string;
+  mobileLoginHint: string;
+  sendLoginOtpBtn: string;
+  sendingLoginOtp: string;
+  enterLoginOtpHint: (phone: string) => string;
+  changeNumberBtn: string;
+  verifyLoginOtpBtn: string;
   myOrdersTitle: string;
   myOrdersEmpty: string;
   otpBannerTitle: string;
@@ -294,6 +302,16 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     loginModalSubtitle: 'Track your orders & submit payment references',
     loggingIn: 'Logging in...',
     loginSubmit: 'Log In',
+    loginTabMobile: '📱 Mobile OTP',
+    loginTabPassword: '🔑 Username',
+    mobileLoginHint:
+      'Enter the mobile number linked to your account. We will text you a 6-digit login OTP.',
+    sendLoginOtpBtn: 'Send Login OTP',
+    sendingLoginOtp: 'Sending OTP...',
+    enterLoginOtpHint: (phone) =>
+      `We will text a 6-digit login OTP to ${phone} shortly. Enter it below once received:`,
+    changeNumberBtn: 'Change',
+    verifyLoginOtpBtn: 'Verify & Log In',
     myOrdersTitle: 'My Orders',
     myOrdersEmpty: 'You have no orders yet. Browse the menu to place your first order!',
     otpBannerTitle: 'Verify Your Mobile Number',
@@ -481,6 +499,16 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     loginModalSubtitle: 'I-track ang mga order at mag-submit ng payment reference',
     loggingIn: 'Nagla-log in...',
     loginSubmit: 'Log In',
+    loginTabMobile: '📱 Mobile OTP',
+    loginTabPassword: '🔑 Username',
+    mobileLoginHint:
+      'Ilagay ang mobile number na naka-link sa account mo. Magte-text kami ng 6-digit login OTP.',
+    sendLoginOtpBtn: 'Magpadala ng Login OTP',
+    sendingLoginOtp: 'Nagpapadala...',
+    enterLoginOtpHint: (phone) =>
+      `Magte-text kami ng 6-digit login OTP sa ${phone} maya-maya. Ilagay ito dito kapag natanggap na:`,
+    changeNumberBtn: 'Palitan',
+    verifyLoginOtpBtn: 'I-verify at Mag-Log In',
     myOrdersTitle: 'Mga Order Ko',
     myOrdersEmpty: 'Wala ka pang order. Pumili na sa menu para mag-order!',
     otpBannerTitle: 'I-verify ang Mobile Number Mo',
