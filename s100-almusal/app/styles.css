@@ -334,3 +334,64 @@ body {
     display: block;
   }
 }
+
+/* Explicit responsive layout for AccountPageClient (immune to Tailwind HMR utility cache misses) */
+.account-mobile-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.account-split-layout {
+  display: block;
+}
+
+.account-pane-inactive {
+  display: none;
+}
+
+.account-pane-active {
+  display: block;
+}
+
+.account-desktop-only-inline {
+  display: none;
+}
+
+.account-desktop-only-block {
+  display: none;
+}
+
+.account-mobile-only-row {
+  display: flex;
+}
+
+@media (min-width: 640px) {
+  .account-desktop-only-inline {
+    display: inline-flex;
+  }
+
+  .account-desktop-only-block {
+    display: block;
+  }
+
+  .account-mobile-only-row {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .account-mobile-tabs {
+    display: none;
+  }
+
+  .account-split-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 1.75rem;
+    align-items: start;
+  }
+
+  .account-pane-inactive {
+    display: block;
+  }
+}

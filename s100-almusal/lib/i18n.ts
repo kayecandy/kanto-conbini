@@ -244,6 +244,54 @@ export interface StorefrontCopy {
   trackerMinimizeLabel: string;
   trackerExpandLabel: string;
   trackerDismissLabel: string;
+  myAccountBtn: string;
+  accountPageTitle: string;
+  accountPageSubtitle: string;
+  editProfileBtn: string;
+  editProfileTitle: string;
+  editProfileSubtitle: string;
+  saveProfileBtn: string;
+  savingProfileBtn: string;
+  profileSavedMsg: string;
+  accountOrdersSubtitle: string;
+  ordersCountLabel: (count: number) => string;
+  activeBadgeLabel: string;
+  toPayBadgeLabel: string;
+  paidViaGcash: string;
+  paidViaBank: string;
+  cashOnDeliveryShort: string;
+  riderHeadingTo: (dest: string) => string;
+  kitchenPreparingNote: string;
+  orderReceivedNote: string;
+  awaitingPaymentNote: string;
+  reviewsGivenTitle: string;
+  reviewsGivenSubtitle: string;
+  reviewsCountBadge: (count: number) => string;
+  reviewsGivenEmpty: string;
+  browseMenuBtn: string;
+  addReviewBtn: string;
+  editYourReviewBtn: string;
+  reviewedBadge: string;
+  orderCompletedReviewBanner: string;
+  rateOrderModalTitle: string;
+  rateOrderModalSubtitle: string;
+  tapStarToRate: string;
+  submitReviewsBtn: (count: number) => string;
+  maybeLaterBtn: string;
+  noReviewableItemsMsg: string;
+  reviewPhotosLabel: string;
+  addPhotosBtn: string;
+  uploadingPhotosBtn: string;
+  reviewPhotosHint: string;
+  reviewPhotoTypeError: string;
+  reviewPhotoSizeError: string;
+  reviewPhotoLimitError: string;
+  promoBannerSlides: {
+    badge: string;
+    title: string;
+    body: string;
+    footer: string;
+  }[];
 }
 
 export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
@@ -448,7 +496,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     networkErrorBanner:
       'Connection issue: Could not reach the server within 2s. Showing cached menu — please check your internet and retry.',
     retryBtn: 'Retry',
-    viewMyOrdersBtn: 'Track My Orders',
+    viewMyOrdersBtn: 'Go to My Account',
     backToStorefront: 'Back to Menu',
     refreshOrdersBtn: 'Refresh',
     messageKitchenLink: 'Message the Kitchen',
@@ -501,7 +549,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerMessageKitchenBtn: 'Message Kitchen',
     trackerViewDetails: 'View Details',
     trackerHideDetails: 'Hide Details',
-    trackerOpenOrdersPage: 'Open Full Order History',
+    trackerOpenOrdersPage: 'View in My Account',
     trackerOrderItemsLabel: 'Order Items',
     trackerOrderItemsCount: (count) =>
       count === 1 ? 'Order Items (1 item)' : `Order Items (${count} items)`,
@@ -523,6 +571,73 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerMinimizeLabel: 'Minimize order tracker',
     trackerExpandLabel: 'Expand order tracker',
     trackerDismissLabel: 'Dismiss order tracker',
+    myAccountBtn: 'My Account',
+    accountPageTitle: 'My Account',
+    accountPageSubtitle: 'Aking Account',
+    editProfileBtn: 'Edit Profile',
+    editProfileTitle: 'Edit Profile',
+    editProfileSubtitle: 'Update your Sunshine 100 delivery details',
+    saveProfileBtn: 'Save Changes',
+    savingProfileBtn: 'Saving...',
+    profileSavedMsg: 'Profile updated!',
+    accountOrdersSubtitle: 'Active status & Order History',
+    ordersCountLabel: (count) =>
+      count === 1 ? '(1 Order)' : `(${count} Orders)`,
+    activeBadgeLabel: 'ACTIVE',
+    toPayBadgeLabel: 'TO PAY',
+    paidViaGcash: 'Paid via GCash',
+    paidViaBank: 'Paid via Bank Transfer',
+    cashOnDeliveryShort: 'Cash on Delivery',
+    riderHeadingTo: (dest) => `Rider is heading to ${dest}`,
+    kitchenPreparingNote: 'Freshly cooking your breakfast in our kitchen',
+    orderReceivedNote: 'Order received — queued in our kitchen',
+    awaitingPaymentNote: 'Waiting for payment reference to start cooking',
+    reviewsGivenTitle: 'Reviews Given',
+    reviewsGivenSubtitle: 'Mga Review na Binigay',
+    reviewsCountBadge: (count) =>
+      count === 1 ? '(1 Review)' : `(${count} Reviews)`,
+    reviewsGivenEmpty:
+      'You haven’t reviewed any menu items yet. Try a silog or drink and share your rating!',
+    browseMenuBtn: 'Browse Menu',
+    addReviewBtn: 'Add Review',
+    editYourReviewBtn: 'Edit Review',
+    reviewedBadge: 'Reviewed',
+    orderCompletedReviewBanner: 'Order marked complete! Thank you, Neighbor.',
+    rateOrderModalTitle: 'How was your almusal?',
+    rateOrderModalSubtitle: 'Share a quick rating for the items in this order',
+    tapStarToRate: 'Tap a star to rate',
+    submitReviewsBtn: (count) =>
+      count > 1 ? `Post ${count} Reviews` : 'Post Review',
+    maybeLaterBtn: 'Maybe Later',
+    noReviewableItemsMsg:
+      'These items are no longer on the menu to review.',
+    reviewPhotosLabel: 'Photos (1–3 optional)',
+    addPhotosBtn: 'Add Photo',
+    uploadingPhotosBtn: 'Uploading...',
+    reviewPhotosHint: 'JPG, PNG or WebP • up to 3 photos (max 5MB each)',
+    reviewPhotoTypeError: 'Please upload JPG, PNG, or WebP images only.',
+    reviewPhotoSizeError: 'Each photo must be 5MB or smaller.',
+    reviewPhotoLimitError: 'You can upload up to 3 photos per review.',
+    promoBannerSlides: [
+      {
+        badge: 'FREE DELIVERY RIGHT TO YOUR UNIT DOOR!',
+        title: 'Good morning, Neighbor!',
+        body: 'Hot Silog, Pandesal & Batangas Barako door-to-door delivery. 15–20 mins • Towers 1, 2 & 3',
+        footer: 'Freshly cooked inside Sunshine 100 • No minimum order',
+      },
+      {
+        badge: 'EASY CONDO PAYMENTS',
+        title: 'COD, GCash & Bank Transfer',
+        body: 'Pay with cash at your door or attach your GCash / InstaPay reference anytime right from your account.',
+        footer: 'Zero delivery fee across Towers 1, 2 & 3',
+      },
+      {
+        badge: 'SARI-SARI PANTRY COMING SOON',
+        title: 'Everyday Essentials, Delivered',
+        body: 'Vote for the snacks, drinks, and cooking staples you want stocked inside Sunshine 100.',
+        footer: 'Tap Back to Menu to add to the Neighbor Wishlist',
+      },
+    ],
   },
   tl: {
     storeTag: 'Almusal & Tindahan',
@@ -725,7 +840,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     networkErrorBanner:
       'May problema sa internet: Hindi maka-connect sa server sa loob ng 2s. Paki-check ang connection at i-retry.',
     retryBtn: 'I-retry',
-    viewMyOrdersBtn: 'I-track ang Orders Ko',
+    viewMyOrdersBtn: 'Pumunta sa Account Ko',
     backToStorefront: 'Balik sa Menu',
     refreshOrdersBtn: 'I-refresh',
     messageKitchenLink: 'Mag-message sa Kusina',
@@ -778,7 +893,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerMessageKitchenBtn: 'Message Kusina',
     trackerViewDetails: 'Tingnan ang Detalye',
     trackerHideDetails: 'Itago ang Detalye',
-    trackerOpenOrdersPage: 'Buksan ang Orders Ko',
+    trackerOpenOrdersPage: 'Tingnan sa Account Ko',
     trackerOrderItemsLabel: 'Mga Order',
     trackerOrderItemsCount: (count) =>
       count === 1 ? 'Mga Order (1 item)' : `Mga Order (${count} items)`,
@@ -800,5 +915,72 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerMinimizeLabel: 'I-minimize ang order tracker',
     trackerExpandLabel: 'Buksan ang order tracker',
     trackerDismissLabel: 'Isara ang order tracker',
+    myAccountBtn: 'Account Ko',
+    accountPageTitle: 'Aking Account',
+    accountPageSubtitle: 'My Account',
+    editProfileBtn: 'Edit Profile',
+    editProfileTitle: 'I-edit ang Profile',
+    editProfileSubtitle: 'I-update ang delivery details mo sa Sunshine 100',
+    saveProfileBtn: 'I-save',
+    savingProfileBtn: 'Sine-save...',
+    profileSavedMsg: 'Na-update na ang profile mo!',
+    accountOrdersSubtitle: 'Active status vs. Order History',
+    ordersCountLabel: (count) =>
+      count === 1 ? '(1 Order)' : `(${count} Orders)`,
+    activeBadgeLabel: 'ACTIVE',
+    toPayBadgeLabel: 'TO PAY',
+    paidViaGcash: 'Paid via GCash',
+    paidViaBank: 'Paid via Bank Transfer',
+    cashOnDeliveryShort: 'Cash on Delivery',
+    riderHeadingTo: (dest) => `Papunta na ang rider sa ${dest}`,
+    kitchenPreparingNote: 'Bagong niluluto ang almusal mo sa kusina',
+    orderReceivedNote: 'Natanggap na ang order at nakapila sa kusina',
+    awaitingPaymentNote: 'Naghihintay ng payment reference bago iluto',
+    reviewsGivenTitle: 'Mga Review na Binigay',
+    reviewsGivenSubtitle: 'Reviews Given',
+    reviewsCountBadge: (count) =>
+      count === 1 ? '(1 Review)' : `(${count} Reviews)`,
+    reviewsGivenEmpty:
+      'Wala ka pang review sa menu. Mag-order ng paboritong almusal at i-share ang rating mo!',
+    browseMenuBtn: 'Tingnan ang Menu',
+    addReviewBtn: 'Mag-review',
+    editYourReviewBtn: 'I-edit ang Review',
+    reviewedBadge: 'Na-review na',
+    orderCompletedReviewBanner: 'Kumpleto na ang order! Salamat, Kapitbahay.',
+    rateOrderModalTitle: 'Kumusta ang almusal mo?',
+    rateOrderModalSubtitle: 'Mag-iwan ng rating para sa mga item sa order na ito',
+    tapStarToRate: 'Pindutin ang star para mag-rate',
+    submitReviewsBtn: (count) =>
+      count > 1 ? `I-post ang ${count} Reviews` : 'I-post ang Review',
+    maybeLaterBtn: 'Mamaya Na',
+    noReviewableItemsMsg:
+      'Hindi na available sa menu ang mga item na ito para ma-review.',
+    reviewPhotosLabel: 'Mga Larawan (1–3 optional)',
+    addPhotosBtn: 'Magdagdag ng Photo',
+    uploadingPhotosBtn: 'Ina-upload...',
+    reviewPhotosHint: 'JPG, PNG o WebP • hanggang 3 photos (max 5MB bawat isa)',
+    reviewPhotoTypeError: 'JPG, PNG, o WebP na larawan lang ang pwede.',
+    reviewPhotoSizeError: 'Hanggang 5MB lang bawat larawan.',
+    reviewPhotoLimitError: 'Hanggang 3 larawan lang bawat review.',
+    promoBannerSlides: [
+      {
+        badge: 'LIBRE HATID HANGGANG PINTO NG UNIT!',
+        title: 'Magandang umaga, Kapitbahay!',
+        body: 'Mainit na Silog, Pandesal at Kapeng Barako door-to-door delivery. 15–20 mins • Towers 1, 2 & 3',
+        footer: 'Bagong luto mula sa Sunshine 100 • Walang minimum order',
+      },
+      {
+        badge: 'MADALING PARAAN NG BAYAD',
+        title: 'COD, GCash o Bank Transfer',
+        body: 'Pwede mag-cash sa pinto o mag-attach ng GCash / InstaPay reference anumang oras dito sa account mo.',
+        footer: 'Libreng hatid sa Towers 1, 2 & 3',
+      },
+      {
+        badge: 'PARATING NA ANG SARI-SARI TINDAHAN',
+        title: 'Tingi Essentials sa Loob ng Condo',
+        body: 'Iboto ang mga meryenda, inumin, at sangkap na gusto mong laging available sa Sunshine 100.',
+        footer: 'Pumunta sa Menu para mag-suggest sa Wishlist',
+      },
+    ],
   },
 };

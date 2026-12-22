@@ -26,7 +26,6 @@ import {
   Flame,
   Languages,
   User,
-  ReceiptText,
 } from 'lucide-react';
 import {
   CartItem,
@@ -75,6 +74,10 @@ import {
 } from '@/components/CustomerModals';
 import { FloatingInput, FloatingTextarea } from '@/components/FloatingField';
 import ActiveOrderTrackerBar from '@/components/ActiveOrderTrackerBar';
+import OrderReviewModal from '@/components/OrderReviewModal';
+import ReviewImageUploader, {
+  ReviewPhotoStrip,
+} from '@/components/ReviewImageUploader';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
 import { createClient } from '@/lib/supabase/client';
 import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
@@ -220,8 +223,15 @@ export default function StorefrontClient({
   const [reviewsError, setReviewsError] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [reviewImageUrls, setReviewImageUrls] = useState<string[]>([]);
+  const [uploadingReviewPhotos, setUploadingReviewPhotos] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSavedNotice, setReviewSavedNotice] = useState(false);
+  const [orderToReview, setOrderToReview] = useState<{
+    order: OrderRecord;
+    justCompleted: boolean;
+  } | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<Record<string, boolean>>({});
 
   // Checkout Form State (Sunshine 100 Pioneer St.)
@@ -609,9 +619,11 @@ export default function StorefrontClient({
           if (mine) {
             setReviewRating(mine.rating);
             setReviewComment(mine.comment);
+            setReviewImageUrls(mine.image_urls ? [...mine.image_urls] : []);
           } else {
             setReviewRating(5);
             setReviewComment('');
+            setReviewImageUrls([]);
           }
         }
       }
@@ -622,7 +634,7 @@ export default function StorefrontClient({
 
   async function handleSubmitReview(e: React.FormEvent) {
     e.preventDefault();
-    if (!customizingProduct) return;
+    if (!customizingProduct || uploadingReviewPhotos) return;
     setSubmittingReview(true);
     setReviewsError(null);
     setReviewSavedNotice(false);
@@ -631,6 +643,7 @@ export default function StorefrontClient({
         productId: customizingProduct.id,
         rating: reviewRating,
         comment: reviewComment,
+        imageUrls: reviewImageUrls,
       });
       if (!res.success) {
         setReviewsError(res.error || 'Could not save review.');
@@ -874,7 +887,7 @@ export default function StorefrontClient({
         if (res.profile) setProfile(res.profile);
         if (res.orders) setMyOrders(res.orders);
         setCheckoutStep(null);
-        router.push(`/orders?order=${encodeURIComponent(res.orderCode)}`);
+        router.push(`/account?order=${encodeURIComponent(res.orderCode)}`);
         return;
       }
 
@@ -1016,12 +1029,12 @@ export default function StorefrontClient({
 
             {isLoggedIn ? (
               <Link
-                href="/orders"
+                href="/account"
                 className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
               >
-                <ReceiptText className="w-3.5 h-3.5 text-[#C84B11]" />
+                <User className="w-3.5 h-3.5 text-[#C84B11]" />
                 <span>
-                  {t.myOrdersBtn}
+                  {t.myAccountBtn}
                   {activeOrders.length > 0 && (
                     <span className="ml-1 text-[#9A3412]">
                       ({t.activeOrdersCount(activeOrders.length)})
@@ -1173,7 +1186,7 @@ export default function StorefrontClient({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-12 pt-8">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-12 pt-6 sm:pt-8">
                 {section.items.map((product) => {
                   const qty = getItemQty(product.id);
                   const disabled = !product.in_stock || product.is_coming_soon;
@@ -1194,30 +1207,30 @@ export default function StorefrontClient({
                           openProductModal(product);
                         }
                       }}
-                      className={`group relative bg-white border rounded-[26px] overflow-visible flex flex-col transition duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11] ${
+                      className={`group relative bg-white border rounded-[20px] sm:rounded-[26px] overflow-visible flex flex-col transition duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11] ${
                         disabled
                           ? 'border-[#EFE8DC] opacity-85 bg-[#FFFDF9]'
-                          : 'border-[#EFE8DC] hover:border-amber-300/90 shadow-[0_10px_28px_rgba(45,24,10,0.08)] hover:shadow-[0_16px_36px_rgba(45,24,10,0.13)]'
+                          : 'border-[#EFE8DC] hover:border-amber-300/90 shadow-[0_8px_22px_rgba(45,24,10,0.08)] sm:shadow-[0_10px_28px_rgba(45,24,10,0.08)] hover:shadow-[0_16px_36px_rgba(45,24,10,0.13)]'
                       }`}
                     >
                       {/* Top Image Stage (entire card is pure white) */}
                       {product.image_url ? (
                         isCutout ? (
-                          <div className="relative -mt-12 px-2.5 pt-1 aspect-[5/4] w-full flex items-center justify-center shrink-0 overflow-visible">
+                          <div className="relative -mt-8 sm:-mt-12 px-1.5 sm:px-2.5 pt-1 aspect-[5/4] w-full flex items-center justify-center shrink-0 overflow-visible">
                             <img
                               src={product.image_url}
                               alt={product.name}
                               loading="lazy"
-                              className="w-full h-full object-contain product-card-img drop-shadow-[0_16px_16px_rgba(45,24,10,0.2)]"
+                              className="w-full h-full object-contain product-card-img drop-shadow-[0_12px_12px_rgba(45,24,10,0.2)] sm:drop-shadow-[0_16px_16px_rgba(45,24,10,0.2)]"
                             />
                             {!product.in_stock && !product.is_coming_soon && (
-                              <span className="absolute top-14 right-4 text-[10px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-md bg-stone-900/80 text-white">
+                              <span className="absolute top-10 sm:top-14 right-2 sm:right-4 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md bg-stone-900/80 text-white">
                                 {t.soldOutToday}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <div className="relative aspect-[5/4] w-full overflow-hidden rounded-t-[25px] bg-white shrink-0">
+                          <div className="relative aspect-[5/4] w-full overflow-hidden rounded-t-[19px] sm:rounded-t-[25px] bg-white shrink-0">
                             <img
                               src={product.image_url}
                               alt={product.name}
@@ -1225,14 +1238,14 @@ export default function StorefrontClient({
                               className="w-full h-full object-cover product-card-img"
                             />
                             {!product.in_stock && !product.is_coming_soon && (
-                              <span className="absolute top-3 right-3 text-[10px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-md bg-stone-900/80 text-white">
+                              <span className="absolute top-2.5 sm:top-3 right-2.5 sm:right-3 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md bg-stone-900/80 text-white">
                                 {t.soldOutToday}
                               </span>
                             )}
                           </div>
                         )
                       ) : (
-                        <div className="relative aspect-[5/4] w-full rounded-t-[25px] bg-white flex items-center justify-center text-5xl select-none shrink-0">
+                        <div className="relative aspect-[5/4] w-full rounded-t-[19px] sm:rounded-t-[25px] bg-white flex items-center justify-center text-4xl sm:text-5xl select-none shrink-0">
                           <span className="group-hover:scale-105 transition-transform duration-200 ease-out drop-shadow-[0_10px_10px_rgba(45,24,10,0.12)]">
                             {product.emoji}
                           </span>
@@ -1240,30 +1253,30 @@ export default function StorefrontClient({
                       )}
 
                       {/* Card Body (Title -> Badge -> Description -> Price + CTA) */}
-                      <div className="px-5 pb-5 pt-3 flex-1 flex flex-col justify-between gap-4">
-                        <div className="space-y-2.5">
-                          <h3 className="font-black text-[#2D180A] text-lg leading-snug tracking-tight">
+                      <div className="px-3 pb-3 pt-2 sm:px-5 sm:pb-5 sm:pt-3 flex-1 flex flex-col justify-between gap-2.5 sm:gap-4">
+                        <div className="space-y-1.5 sm:space-y-2.5">
+                          <h3 className="font-black text-[#2D180A] text-[14px] sm:text-lg leading-snug tracking-tight line-clamp-2 sm:line-clamp-none">
                             {product.name}
                           </h3>
 
                           {product.badge && (
                             <div>
                               <span
-                                className={`inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-lg ${
+                                className={`inline-flex items-center gap-1 text-[9px] sm:text-[11px] font-extrabold uppercase tracking-wide px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md sm:rounded-lg ${
                                   product.is_coming_soon
                                     ? 'bg-amber-100/90 text-amber-900'
                                     : 'bg-[#FDEBD7] text-[#B84316]'
                                 }`}
                               >
                                 {!product.is_coming_soon && (
-                                  <Flame className="w-3 h-3 fill-[#D85422] text-[#D85422]" />
+                                  <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-[#D85422] text-[#D85422]" />
                                 )}
                                 {product.badge}
                               </span>
                             </div>
                           )}
 
-                          <p className="text-[13px] text-[#5C493C] line-clamp-3 leading-relaxed">
+                          <p className="text-[11px] sm:text-[13px] text-[#5C493C] line-clamp-2 sm:line-clamp-3 leading-snug sm:leading-relaxed">
                             {language === 'tl' && product.description_tl
                               ? product.description_tl
                               : product.description}
@@ -1271,8 +1284,8 @@ export default function StorefrontClient({
                         </div>
 
                         {/* Price + Action Button */}
-                        <div className="pt-2 flex items-center justify-between gap-2">
-                          <span className="font-black text-xl text-[#2D180A]">
+                        <div className="pt-1 sm:pt-2 flex items-center justify-between gap-1.5 sm:gap-2">
+                          <span className="font-black text-base sm:text-xl text-[#2D180A] shrink-0">
                             ₱{product.price}
                           </span>
 
@@ -1283,12 +1296,12 @@ export default function StorefrontClient({
                                 e.stopPropagation();
                                 setIsWishlistOpen(true);
                               }}
-                              className="text-xs font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-3.5 py-2.5 rounded-xl hover:bg-amber-100 cursor-pointer"
+                              className="text-[10px] sm:text-xs font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-2 py-1.5 sm:px-3.5 sm:py-2.5 rounded-lg sm:rounded-xl hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                             >
                               {t.voteNotify}
                             </button>
                           ) : !product.in_stock ? (
-                            <span className="text-xs text-stone-400 font-semibold">
+                            <span className="text-[10px] sm:text-xs text-stone-400 font-semibold text-right">
                               {t.backTomorrow}
                             </span>
                           ) : qty === 0 ? (
@@ -1298,13 +1311,14 @@ export default function StorefrontClient({
                                 e.stopPropagation();
                                 handleProductOrderClick(product);
                               }}
-                              className="inline-flex items-center gap-1.5 bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-[0_4px_12px_rgba(207,70,20,0.32)] cursor-pointer transition"
+                              className="inline-flex items-center gap-1 sm:gap-1.5 bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-[11px] sm:text-xs font-extrabold px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-lg sm:rounded-xl shadow-[0_4px_12px_rgba(207,70,20,0.32)] cursor-pointer transition whitespace-nowrap"
                             >
-                              <Plus className="w-3.5 h-3.5" /> {t.orderBtn}
+                              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />{' '}
+                              {t.orderBtn}
                             </button>
                           ) : product.category === 'silog' ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <span className="text-[11px] font-extrabold text-[#1E5631] bg-[#E9F5EC] border border-[#B7DFC2] px-2.5 py-1.5 rounded-xl">
+                            <div className="inline-flex items-center gap-1 sm:gap-1.5">
+                              <span className="text-[10px] sm:text-[11px] font-extrabold text-[#1E5631] bg-[#E9F5EC] border border-[#B7DFC2] px-1.5 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl">
                                 {qty}x
                               </span>
                               <button
@@ -1313,15 +1327,16 @@ export default function StorefrontClient({
                                   e.stopPropagation();
                                   handleProductOrderClick(product);
                                 }}
-                                className="inline-flex items-center gap-1 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer"
+                                className="inline-flex items-center gap-0.5 sm:gap-1 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 text-[11px] sm:text-xs font-extrabold px-2 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl cursor-pointer whitespace-nowrap"
                               >
-                                <Plus className="w-3.5 h-3.5" /> {t.addMoreBtn}
+                                <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />{' '}
+                                {t.addMoreBtn}
                               </button>
                             </div>
                           ) : (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-2 bg-[#3B1F0E] text-amber-50 rounded-xl px-3 py-1.5"
+                              className="inline-flex items-center gap-1.5 sm:gap-2 bg-[#3B1F0E] text-amber-50 rounded-lg sm:rounded-xl px-2 py-1 sm:px-3 sm:py-1.5"
                             >
                               <button
                                 type="button"
@@ -1331,9 +1346,9 @@ export default function StorefrontClient({
                                 }}
                                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                               >
-                                <Minus className="w-3.5 h-3.5" />
+                                <Minus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                               </button>
-                              <span className="text-xs font-black min-w-4 text-center">
+                              <span className="text-[11px] sm:text-xs font-black min-w-3.5 sm:min-w-4 text-center">
                                 {qty}
                               </span>
                               <button
@@ -1344,7 +1359,7 @@ export default function StorefrontClient({
                                 }}
                                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                               </button>
                             </div>
                           )}
@@ -1432,6 +1447,12 @@ export default function StorefrontClient({
                     setChatTrigger({ orderCode, nonce: Date.now() })
                   }
                   onOrdersUpdated={(orders) => setMyOrders(orders)}
+                  onOrderCompleted={(completedOrder) =>
+                    setOrderToReview({
+                      order: completedOrder,
+                      justCompleted: true,
+                    })
+                  }
                   onVisibilityChange={setTrackerVisibility}
                 />
               </div>
@@ -2085,6 +2106,15 @@ export default function StorefrontClient({
                         label={t.reviewCommentPlaceholder}
                       />
 
+                      <ReviewImageUploader
+                        productId={customizingProduct.id}
+                        imageUrls={reviewImageUrls}
+                        onChange={setReviewImageUrls}
+                        onUploadingChange={setUploadingReviewPhotos}
+                        language={language}
+                        compact
+                      />
+
                       {reviewsError && (
                         <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
                           {reviewsError}
@@ -2100,10 +2130,12 @@ export default function StorefrontClient({
                       <div className="flex justify-end">
                         <button
                           type="submit"
-                          disabled={submittingReview}
+                          disabled={submittingReview || uploadingReviewPhotos}
                           className="bg-gradient-to-r from-[#F08823] to-[#E05E14] hover:from-[#E57B17] hover:to-[#CF500C] disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer"
                         >
-                          {submittingReview
+                          {uploadingReviewPhotos
+                            ? t.uploadingPhotosBtn
+                            : submittingReview
                             ? t.submittingReviewBtn
                             : myExistingReview
                             ? t.updateReviewBtn
@@ -2170,6 +2202,13 @@ export default function StorefrontClient({
                             <p className="text-xs text-[#5C493C] leading-relaxed">
                               {rev.comment}
                             </p>
+                          )}
+                          {rev.image_urls && rev.image_urls.length > 0 && (
+                            <ReviewPhotoStrip
+                              imageUrls={rev.image_urls}
+                              size="sm"
+                              onSelectPhoto={(url) => setLightboxImageUrl(url)}
+                            />
                           )}
                           <p className="text-[10px] text-[#9A8A7E]">
                             {new Date(rev.created_at).toLocaleDateString(
@@ -3161,7 +3200,7 @@ export default function StorefrontClient({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <Link
-                  href="/orders"
+                  href="/account"
                   onClick={() => {
                     setConfirmedOrder(null);
                     setCheckoutStep(null);
@@ -3295,6 +3334,54 @@ export default function StorefrontClient({
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Post-Completion Order Review Modal */}
+      {orderToReview && (
+        <OrderReviewModal
+          order={orderToReview.order}
+          products={initialProducts}
+          justCompleted={orderToReview.justCompleted}
+          language={language}
+          onClose={() => setOrderToReview(null)}
+          onReviewsSaved={(saved) => {
+            setReviewSummaries((prev) => {
+              const next = { ...prev };
+              for (const item of saved) {
+                if (item.summary) {
+                  next[item.productId] = item.summary;
+                }
+              }
+              return next;
+            });
+            router.refresh();
+          }}
+        />
+      )}
+      {/* Review Photo Lightbox */}
+      {lightboxImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImageUrl(null)}
+          className="fixed inset-0 bg-black/85 z-[70] flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImageUrl(null)}
+            aria-label="Close photo"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxImageUrl}
+            alt="Review photo full size"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

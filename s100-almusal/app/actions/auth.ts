@@ -75,6 +75,7 @@ export async function loginCustomerAction(username: string, password: string) {
 
   const bundle = await loadCustomerBundle();
   revalidatePath('/');
+  revalidatePath('/account');
   return {
     success: true,
     profile: bundle.profile,
@@ -159,6 +160,7 @@ export async function signUpCustomerAction(input: {
 
   const bundle = await loadCustomerBundle();
   revalidatePath('/');
+  revalidatePath('/account');
   return {
     success: true,
     profile: bundle.profile,
@@ -170,7 +172,63 @@ export async function logoutCustomerAction() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   revalidatePath('/');
+  revalidatePath('/account');
   return { success: true };
+}
+
+export async function updateCustomerProfileAction(input: {
+  full_name: string;
+  tower: SunshineTower;
+  unit_number: string;
+  contact_number: string;
+}) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Supabase is not configured.' };
+  }
+
+  const fullName = input.full_name.trim();
+  const unitNumber = input.unit_number.trim();
+  const contactNumber = input.contact_number.trim();
+
+  if (!fullName || !contactNumber) {
+    return {
+      success: false,
+      error: 'Please enter your name and mobile number.',
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { success: false, error: 'Please log in to update your profile.' };
+  }
+
+  const { data: updated, error } = await supabase
+    .from('profiles')
+    .update({
+      full_name: fullName,
+      tower: input.tower,
+      unit_number: unitNumber,
+      contact_number: contactNumber,
+    })
+    .eq('user_id', user.id)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/account');
+  return {
+    success: true,
+    profile: (updated as CustomerProfile | null) ?? null,
+  };
 }
 
 export async function verifyCustomerOtpAction(code: string) {
@@ -191,7 +249,7 @@ export async function verifyCustomerOtpAction(code: string) {
   }
 
   revalidatePath('/');
-  revalidatePath('/orders');
+  revalidatePath('/account');
   return { success: true };
 }
 
@@ -301,7 +359,7 @@ export async function verifyMobileLoginOtpAction(phone: string, code: string) {
 
   const bundle = await loadCustomerBundle();
   revalidatePath('/');
-  revalidatePath('/orders');
+  revalidatePath('/account');
   return {
     success: true,
     profile: bundle.profile,

@@ -47,6 +47,7 @@ interface ActiveOrderTrackerBarProps {
   };
   onMessageKitchen: (orderCode: string) => void;
   onOrdersUpdated: (orders: OrderRecord[]) => void;
+  onOrderCompleted?: (order: OrderRecord) => void;
   onVisibilityChange?: (state: 'expanded' | 'minimized' | 'hidden') => void;
 }
 
@@ -225,6 +226,7 @@ export default function ActiveOrderTrackerBar({
   paymentConfig,
   onMessageKitchen,
   onOrdersUpdated,
+  onOrderCompleted,
   onVisibilityChange,
 }: ActiveOrderTrackerBarProps) {
   const router = useRouter();
@@ -593,10 +595,9 @@ export default function ActiveOrderTrackerBar({
           setCompleteError(res.error || 'Could not complete order.');
           return;
         }
-        if (activeOrders.length <= 1) {
-          setIsDetailsOpen(false);
-        }
+        setIsDetailsOpen(false);
         if (res.orders) onOrdersUpdated(res.orders);
+        onOrderCompleted?.(order);
         router.refresh();
       } finally {
         setCompletingOrderId(null);
@@ -1927,7 +1928,7 @@ export default function ActiveOrderTrackerBar({
             </p>
             {isActiveSlide ? (
               <Link
-                href={`/orders?order=${encodeURIComponent(order.order_code)}`}
+                href={`/account?order=${encodeURIComponent(order.order_code)}`}
                 onClick={closeDetailsModalAnimated}
                 className="text-xs font-extrabold text-[#C84B11] hover:text-[#9A3412] underline underline-offset-2 shrink-0"
               >

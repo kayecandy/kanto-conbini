@@ -73,6 +73,7 @@ export interface ProductReview {
   tower: SunshineTower | null;
   rating: number;
   comment: string;
+  image_urls?: string[];
   created_at: string;
   updated_at?: string;
 }
@@ -80,6 +81,27 @@ export interface ProductReview {
 export interface ProductRatingSummary {
   average: number;
   count: number;
+}
+
+export interface CustomerReviewWithProduct {
+  id: string;
+  product_id: string;
+  user_id: string;
+  reviewer_name: string;
+  tower: SunshineTower | null;
+  rating: number;
+  comment: string;
+  image_urls: string[];
+  created_at: string;
+  updated_at?: string;
+  product: {
+    id: string;
+    name: string;
+    image_url?: string | null;
+    modal_image_url?: string | null;
+    emoji: string;
+    price: number;
+  } | null;
 }
 
 export interface CustomerProfile {

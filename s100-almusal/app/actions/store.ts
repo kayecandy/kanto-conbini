@@ -228,6 +228,7 @@ export async function placeOrderAction(input: CreateOrderInput) {
   ]);
 
   revalidatePath('/');
+  revalidatePath('/account');
   revalidatePath('/admin');
   return {
     success: true,
@@ -289,6 +290,7 @@ export async function updateMyOrderPaymentAction(input: {
   }
 
   revalidatePath('/');
+  revalidatePath('/account');
   revalidatePath('/admin');
   return { success: true, orders };
 }
@@ -374,7 +376,7 @@ export async function completeMyOrderAction(orderId: string) {
   })) as OrderRecord[];
 
   revalidatePath('/');
-  revalidatePath('/orders');
+  revalidatePath('/account');
   revalidatePath('/admin');
   return { success: true, orders };
 }
@@ -388,7 +390,7 @@ export async function updateOrderStatusAction(orderId: string, status: OrderStat
 
   if (error) return { success: false, error: error.message };
   revalidatePath('/');
-  revalidatePath('/orders');
+  revalidatePath('/account');
   revalidatePath('/admin');
   return { success: true };
 }
@@ -491,7 +493,9 @@ export async function getProductReviewsAction(productId: string): Promise<{
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('product_reviews')
-    .select('id, product_id, user_id, reviewer_name, tower, rating, comment, created_at, updated_at')
+    .select(
+      'id, product_id, user_id, reviewer_name, tower, rating, comment, image_urls, created_at, updated_at'
+    )
     .eq('product_id', productId)
     .order('created_at', { ascending: false })
     .limit(50);
@@ -508,6 +512,9 @@ export async function getProductReviewsAction(productId: string): Promise<{
   const reviews = (data || []).map((r) => ({
     ...r,
     rating: Number(r.rating),
+    image_urls: Array.isArray(r.image_urls)
+      ? r.image_urls.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      : [],
   })) as ProductReview[];
 
   const count = reviews.length;
@@ -525,6 +532,7 @@ export async function submitProductReviewAction(input: {
   productId: string;
   rating: number;
   comment: string;
+  imageUrls?: string[];
 }): Promise<{
   success: boolean;
   reviews?: ProductReview[];
@@ -537,6 +545,13 @@ export async function submitProductReviewAction(input: {
   }
 
   const comment = input.comment.trim().slice(0, 1000);
+  const sanitizedImageUrls = Array.isArray(input.imageUrls)
+    ? input.imageUrls
+        .map((url) => (typeof url === 'string' ? url.trim() : ''))
+        .filter((url) => /^https?:\/\//i.test(url))
+        .slice(0, 3)
+    : [];
+
   const { isConfigured } = getSupabaseEnv();
   if (!isConfigured) {
     return { success: false, error: 'Database is not connected.' };
@@ -571,6 +586,7 @@ export async function submitProductReviewAction(input: {
       tower: profile?.tower ?? null,
       rating,
       comment,
+      image_urls: sanitizedImageUrls,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'product_id,user_id' }
@@ -582,6 +598,7 @@ export async function submitProductReviewAction(input: {
 
   const fresh = await getProductReviewsAction(input.productId);
   revalidatePath('/');
+  revalidatePath('/account');
   return {
     success: true,
     reviews: fresh.reviews,
