@@ -92,6 +92,8 @@ export interface StorefrontCopy {
   riceChoiceLabel: string;
   extraEggLabel: string;
   extraRiceLabel: string;
+  extraSidesLabel: string;
+  addAtcharaLabel: string;
   requiredBadge: string;
   optionalBadge: string;
   quantityLabel: string;
@@ -266,6 +268,8 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     riceChoiceLabel: '🍚 Choice of Rice',
     extraEggLabel: '➕ Extra Egg (+₱25)',
     extraRiceLabel: '➕ Extra Rice',
+    extraSidesLabel: '🥗 Side Add-On',
+    addAtcharaLabel: 'Add Atchara (Pickled Papaya)',
     requiredBadge: 'Required • Pick 1',
     optionalBadge: 'Optional',
     quantityLabel: 'Quantity',
@@ -451,6 +455,8 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     riceChoiceLabel: '🍚 Pili ng Kanin',
     extraEggLabel: '➕ Extra Itlog (+₱25)',
     extraRiceLabel: '➕ Extra Kanin',
+    extraSidesLabel: '🥗 Dagdag Side',
+    addAtcharaLabel: 'Dagdag Atchara (Add Atchara)',
     requiredBadge: 'Required • Pumili ng 1',
     optionalBadge: 'Optional',
     quantityLabel: 'Dami',

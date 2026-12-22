@@ -84,6 +84,8 @@ export const EXTRA_RICE_OPTIONS: OptionChoice<RiceChoice>[] = [
   },
 ];
 
+export const ATCHARA_EXTRA_PRICE = 25;
+
 export function getEggExtraPrice(egg?: EggChoice): number {
   return EGG_OPTIONS.find((opt) => opt.id === egg)?.extraPrice ?? 0;
 }
@@ -103,18 +105,23 @@ export function getSilogExtraPrice(options?: OrderItemOptions | null): number {
   return (
     getEggExtraPrice(options.egg) +
     getExtraEggPrice(options.extraEgg) +
-    getExtraRicePrice(options.extraRice)
+    getExtraRicePrice(options.extraRice) +
+    (options.addAtchara ? ATCHARA_EXTRA_PRICE : 0)
   );
 }
 
 export function buildCartKey(productId: string, options?: OrderItemOptions): string {
   if (
     !options ||
-    (!options.egg && !options.rice && !options.extraEgg && !options.extraRice)
+    (!options.egg &&
+      !options.rice &&
+      !options.extraEgg &&
+      !options.extraRice &&
+      !options.addAtchara)
   ) {
     return productId;
   }
-  return `${productId}::egg=${options.egg ?? ''}::rice=${options.rice ?? ''}::extraEgg=${options.extraEgg ?? ''}::extraRice=${options.extraRice ?? ''}`;
+  return `${productId}::egg=${options.egg ?? ''}::rice=${options.rice ?? ''}::extraEgg=${options.extraEgg ?? ''}::extraRice=${options.extraRice ?? ''}::atchara=${options.addAtchara ? 1 : 0}`;
 }
 
 export function formatOrderItemOptions(
@@ -158,6 +165,14 @@ export function formatOrderItemOptions(
     if (extraRiceOpt) {
       parts.push(`${extraRiceOpt.label[lang]} (+₱${extraRiceOpt.extraPrice})`);
     }
+  }
+
+  if (options.addAtchara) {
+    parts.push(
+      lang === 'tl'
+        ? `Dagdag Atchara (+₱${ATCHARA_EXTRA_PRICE})`
+        : `Add Atchara (+₱${ATCHARA_EXTRA_PRICE})`
+    );
   }
 
   return parts.join(' • ');

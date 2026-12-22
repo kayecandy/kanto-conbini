@@ -22,6 +22,7 @@ export interface OrderItemOptions {
   rice?: RiceChoice;
   extraEgg?: ExtraEggChoice | null;
   extraRice?: RiceChoice | null;
+  addAtchara?: boolean;
 }
 
 export type OrderStatus =

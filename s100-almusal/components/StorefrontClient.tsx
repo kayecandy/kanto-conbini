@@ -50,6 +50,7 @@ import {
   STOREFRONT_COPY,
 } from '@/lib/i18n';
 import {
+  ATCHARA_EXTRA_PRICE,
   buildCartKey,
   EGG_OPTIONS,
   EXTRA_EGG_OPTIONS,
@@ -142,6 +143,7 @@ export default function StorefrontClient({
   const [selectedRice, setSelectedRice] = useState<RiceChoice | null>(null);
   const [selectedExtraEgg, setSelectedExtraEgg] = useState<ExtraEggChoice | null>(null);
   const [selectedExtraRice, setSelectedExtraRice] = useState<RiceChoice | null>(null);
+  const [addAtchara, setAddAtchara] = useState(false);
   const [customQty, setCustomQty] = useState(1);
 
   // Reviews State
@@ -295,6 +297,7 @@ export default function StorefrontClient({
     setSelectedRice(null);
     setSelectedExtraEgg(null);
     setSelectedExtraRice(null);
+    setAddAtchara(false);
     setCustomQty(1);
     setProductReviews([]);
     setReviewsError(null);
@@ -382,6 +385,7 @@ export default function StorefrontClient({
         rice: selectedRice,
         ...(selectedExtraEgg ? { extraEgg: selectedExtraEgg } : {}),
         ...(selectedExtraRice ? { extraRice: selectedExtraRice } : {}),
+        ...(addAtchara ? { addAtchara: true } : {}),
       });
     } else {
       addItemToCart(customizingProduct, customQty);
@@ -1088,6 +1092,7 @@ export default function StorefrontClient({
                 rice: selectedRice ?? undefined,
                 extraEgg: selectedExtraEgg,
                 extraRice: selectedExtraRice,
+                addAtchara,
               })
             : 0);
         const myExistingReview = profile?.user_id
@@ -1412,6 +1417,43 @@ export default function StorefrontClient({
                                     );
                                   })}
                                 </div>
+                              </div>
+
+                              {/* Optional Add Atchara (+₱25) */}
+                              <div className="space-y-2.5 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2D180A]">
+                                    {t.extraSidesLabel}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F2] border border-[#EBE6DF] text-[#7A6B60]">
+                                    {t.optionalBadge}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setAddAtchara((prev) => !prev)}
+                                  className={`w-full px-3.5 py-3 rounded-xl border text-left flex items-center justify-between text-[13px] transition cursor-pointer ${
+                                    addAtchara
+                                      ? 'bg-[#FFF7ED] border-[#E09B5A] text-[#1E140E] font-bold'
+                                      : 'bg-white border-[#ECE7E1] hover:border-[#D9CFC4] text-[#2D180A] font-medium'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5">
+                                    <span
+                                      className={`w-4 h-4 rounded-md border-2 flex items-center justify-center shrink-0 ${
+                                        addAtchara
+                                          ? 'border-[#D96A1B] bg-[#D96A1B] text-white'
+                                          : 'border-[#CFC8C0] bg-white'
+                                      }`}
+                                    >
+                                      {addAtchara && <Check className="w-3 h-3" />}
+                                    </span>
+                                    <span>{t.addAtcharaLabel}</span>
+                                  </span>
+                                  <span className="text-xs font-bold text-[#C85A17]">
+                                    +₱{ATCHARA_EXTRA_PRICE}
+                                  </span>
+                                </button>
                               </div>
                             </>
                           )}

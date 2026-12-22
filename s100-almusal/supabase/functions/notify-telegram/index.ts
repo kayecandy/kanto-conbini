@@ -19,7 +19,9 @@ function generateSixDigitOtp(): string {
   return String(100000 + (arr[0] % 900000));
 }
 
-function formatOptions(options: Record<string, string | null> | null): string {
+function formatOptions(
+  options: Record<string, string | boolean | null> | null
+): string {
   if (!options) return '';
   const labels: Record<string, string> = {
     sunny_side_up: 'Sunny-Side Up',
@@ -31,16 +33,23 @@ function formatOptions(options: Record<string, string | null> | null): string {
     plain: 'Plain Rice',
   };
   const parts: string[] = [];
-  if (options.egg) parts.push(labels[options.egg] ?? options.egg);
-  if (options.rice) parts.push(labels[options.rice] ?? options.rice);
-  if (options.extraEgg) {
+  if (typeof options.egg === 'string' && options.egg) {
+    parts.push(labels[options.egg] ?? options.egg);
+  }
+  if (typeof options.rice === 'string' && options.rice) {
+    parts.push(labels[options.rice] ?? options.rice);
+  }
+  if (typeof options.extraEgg === 'string' && options.extraEgg) {
     parts.push(`Extra ${labels[options.extraEgg] ?? options.extraEgg} (+₱25)`);
   }
-  if (options.extraRice) {
+  if (typeof options.extraRice === 'string' && options.extraRice) {
     const extraRicePrice = options.extraRice === 'garlic' ? 45 : 35;
     parts.push(
       `Extra ${labels[options.extraRice] ?? options.extraRice} (+₱${extraRicePrice})`
     );
+  }
+  if (options.addAtchara === true) {
+    parts.push('Add Atchara (+₱25)');
   }
   return parts.join(' • ');
 }
