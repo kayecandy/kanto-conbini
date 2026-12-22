@@ -18,6 +18,9 @@ import {
   ThumbsUp,
   X,
   ArrowRight,
+  ArrowLeft,
+  Heart,
+  Star,
   Sun,
   Flame,
   Languages,
@@ -35,6 +38,8 @@ import {
   PaymentMethod,
   Product,
   ProductCategory,
+  ProductRatingSummary,
+  ProductReview,
   RiceChoice,
   SunshineTower,
   WishlistItem,
@@ -54,7 +59,9 @@ import {
   RICE_OPTIONS,
 } from '@/lib/options';
 import {
+  getProductReviewsAction,
   placeOrderAction,
+  submitProductReviewAction,
   submitWishlistItemAction,
   upvoteWishlistItemAction,
 } from '@/app/actions/store';
@@ -67,6 +74,7 @@ import LiveChatWidget from '@/components/LiveChatWidget';
 interface StorefrontClientProps {
   initialProducts: Product[];
   initialWishlist: WishlistItem[];
+  initialReviewSummaries?: Record<string, ProductRatingSummary>;
   initialProfile: CustomerProfile | null;
   initialOrders: OrderRecord[];
   initialIsLoggedIn: boolean;
@@ -97,6 +105,7 @@ const MENU_SECTION_ORDER: { id: ProductCategory; emoji: string }[] = [
 export default function StorefrontClient({
   initialProducts,
   initialWishlist,
+  initialReviewSummaries = {},
   initialProfile,
   initialOrders,
   initialIsLoggedIn,
@@ -126,13 +135,27 @@ export default function StorefrontClient({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
 
-  // Per-item Silog Options Modal State
+  // Product Detail / Options & Reviews Modal State
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [modalView, setModalView] = useState<'details' | 'reviews'>('details');
   const [selectedEgg, setSelectedEgg] = useState<EggChoice | null>(null);
   const [selectedRice, setSelectedRice] = useState<RiceChoice | null>(null);
   const [selectedExtraEgg, setSelectedExtraEgg] = useState<ExtraEggChoice | null>(null);
   const [selectedExtraRice, setSelectedExtraRice] = useState<RiceChoice | null>(null);
   const [customQty, setCustomQty] = useState(1);
+
+  // Reviews State
+  const [reviewSummaries, setReviewSummaries] = useState<
+    Record<string, ProductRatingSummary>
+  >(initialReviewSummaries);
+  const [productReviews, setProductReviews] = useState<ProductReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewSavedNotice, setReviewSavedNotice] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<Record<string, boolean>>({});
 
   // Checkout Form State (Sunshine 100 Pioneer St.)
   const [customerName, setCustomerName] = useState(initialProfile?.full_name || '');
@@ -174,10 +197,26 @@ export default function StorefrontClient({
       } else {
         setShowLanguageModal(true);
       }
+      const savedFavs = window.localStorage.getItem('sinag_s100_favorites');
+      if (savedFavs) {
+        setFavoriteIds(JSON.parse(savedFavs) as Record<string, boolean>);
+      }
     } catch {
       setShowLanguageModal(true);
     }
   }, []);
+
+  function toggleFavorite(productId: string) {
+    setFavoriteIds((prev) => {
+      const next = { ...prev, [productId]: !prev[productId] };
+      try {
+        window.localStorage.setItem('sinag_s100_favorites', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }
 
   function selectLanguage(nextLang: Language) {
     setLanguage(nextLang);
@@ -249,29 +288,104 @@ export default function StorefrontClient({
     });
   }
 
+  function openProductModal(product: Product) {
+    setCustomizingProduct(product);
+    setModalView('details');
+    setSelectedEgg(null);
+    setSelectedRice(null);
+    setSelectedExtraEgg(null);
+    setSelectedExtraRice(null);
+    setCustomQty(1);
+    setProductReviews([]);
+    setReviewsError(null);
+    setReviewSavedNotice(false);
+    setReviewRating(5);
+    setReviewComment('');
+  }
+
+  async function openReviewsView(product: Product) {
+    setModalView('reviews');
+    setLoadingReviews(true);
+    setReviewsError(null);
+    setReviewSavedNotice(false);
+    try {
+      const res = await getProductReviewsAction(product.id);
+      if (!res.success) {
+        setReviewsError(res.error || 'Could not load reviews.');
+      } else {
+        setProductReviews(res.reviews);
+        setReviewSummaries((prev) => ({
+          ...prev,
+          [product.id]: res.summary,
+        }));
+        if (profile?.user_id) {
+          const mine = res.reviews.find((r) => r.user_id === profile.user_id);
+          if (mine) {
+            setReviewRating(mine.rating);
+            setReviewComment(mine.comment);
+          } else {
+            setReviewRating(5);
+            setReviewComment('');
+          }
+        }
+      }
+    } finally {
+      setLoadingReviews(false);
+    }
+  }
+
+  async function handleSubmitReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customizingProduct) return;
+    setSubmittingReview(true);
+    setReviewsError(null);
+    setReviewSavedNotice(false);
+    try {
+      const res = await submitProductReviewAction({
+        productId: customizingProduct.id,
+        rating: reviewRating,
+        comment: reviewComment,
+      });
+      if (!res.success) {
+        setReviewsError(res.error || 'Could not save review.');
+      } else {
+        if (res.reviews) setProductReviews(res.reviews);
+        if (res.summary) {
+          setReviewSummaries((prev) => ({
+            ...prev,
+            [customizingProduct.id]: res.summary!,
+          }));
+        }
+        setReviewSavedNotice(true);
+      }
+    } finally {
+      setSubmittingReview(false);
+    }
+  }
+
   function handleProductOrderClick(product: Product) {
     if (!product.in_stock || product.is_coming_soon) return;
     if (product.category === 'silog') {
-      setCustomizingProduct(product);
-      setSelectedEgg(null);
-      setSelectedRice(null);
-      setSelectedExtraEgg(null);
-      setSelectedExtraRice(null);
-      setCustomQty(1);
+      openProductModal(product);
       return;
     }
     addItemToCart(product, 1);
   }
 
-  function handleConfirmSilogOptions(e: React.FormEvent) {
+  function handleConfirmProductModal(e: React.FormEvent) {
     e.preventDefault();
-    if (!customizingProduct || !selectedEgg || !selectedRice) return;
-    addItemToCart(customizingProduct, customQty, {
-      egg: selectedEgg,
-      rice: selectedRice,
-      ...(selectedExtraEgg ? { extraEgg: selectedExtraEgg } : {}),
-      ...(selectedExtraRice ? { extraRice: selectedExtraRice } : {}),
-    });
+    if (!customizingProduct) return;
+    if (customizingProduct.category === 'silog') {
+      if (!selectedEgg || !selectedRice) return;
+      addItemToCart(customizingProduct, customQty, {
+        egg: selectedEgg,
+        rice: selectedRice,
+        ...(selectedExtraEgg ? { extraEgg: selectedExtraEgg } : {}),
+        ...(selectedExtraRice ? { extraRice: selectedExtraRice } : {}),
+      });
+    } else {
+      addItemToCart(customizingProduct, customQty);
+    }
     setCustomizingProduct(null);
   }
 
@@ -677,7 +791,16 @@ export default function StorefrontClient({
                   return (
                     <div
                       key={product.id}
-                      className={`group relative bg-white border rounded-[26px] overflow-visible flex flex-col transition duration-200 ${
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openProductModal(product)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openProductModal(product);
+                        }
+                      }}
+                      className={`group relative bg-white border rounded-[26px] overflow-visible flex flex-col transition duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11] ${
                         disabled
                           ? 'border-[#EFE8DC] opacity-85 bg-[#FFFDF9]'
                           : 'border-[#EFE8DC] hover:border-amber-300/90 shadow-[0_10px_28px_rgba(45,24,10,0.08)] hover:shadow-[0_16px_36px_rgba(45,24,10,0.13)]'
@@ -762,7 +885,10 @@ export default function StorefrontClient({
                           {product.is_coming_soon ? (
                             <button
                               type="button"
-                              onClick={() => setIsWishlistOpen(true)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setIsWishlistOpen(true);
+                              }}
                               className="text-xs font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-3.5 py-2.5 rounded-xl hover:bg-amber-100 cursor-pointer"
                             >
                               {t.voteNotify}
@@ -774,7 +900,10 @@ export default function StorefrontClient({
                           ) : qty === 0 ? (
                             <button
                               type="button"
-                              onClick={() => handleProductOrderClick(product)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleProductOrderClick(product);
+                              }}
                               className="inline-flex items-center gap-1.5 bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-[0_4px_12px_rgba(207,70,20,0.32)] cursor-pointer transition"
                             >
                               <Plus className="w-3.5 h-3.5" /> {t.orderBtn}
@@ -786,19 +915,26 @@ export default function StorefrontClient({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => handleProductOrderClick(product)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleProductOrderClick(product);
+                                }}
                                 className="inline-flex items-center gap-1 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" /> {t.addMoreBtn}
                               </button>
                             </div>
                           ) : (
-                            <div className="inline-flex items-center gap-2 bg-[#3B1F0E] text-amber-50 rounded-xl px-3 py-1.5">
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-2 bg-[#3B1F0E] text-amber-50 rounded-xl px-3 py-1.5"
+                            >
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateQuantityByKey(product.id, -1)
-                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateQuantityByKey(product.id, -1);
+                                }}
                                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
@@ -808,9 +944,10 @@ export default function StorefrontClient({
                               </span>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateQuantityByKey(product.id, 1)
-                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  updateQuantityByKey(product.id, 1);
+                                }}
                                 className="p-0.5 hover:text-amber-300 cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -929,254 +1066,607 @@ export default function StorefrontClient({
         </div>
       )}
 
-      {/* Silog Options Modal (Egg & Rice Choice) */}
-      {customizingProduct && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[90vh] overflow-y-auto p-5 space-y-4 border border-amber-200">
-            <div className="flex items-start justify-between gap-3 border-b border-amber-200/70 pb-3">
-              <div className="flex items-center gap-3">
-                {customizingProduct.image_url ? (
-                  <img
-                    src={customizingProduct.image_url}
-                    alt={customizingProduct.name}
-                    className="w-14 h-14 rounded-2xl object-cover border border-amber-200 shrink-0"
-                  />
-                ) : (
-                  <div className="w-11 h-11 rounded-2xl bg-amber-100/80 border border-amber-200 flex items-center justify-center text-2xl shrink-0">
-                    {customizingProduct.emoji}
-                  </div>
-                )}
-                <div>
-                  <h2 className="font-black text-base text-[#2D180A]">
-                    {customizingProduct.name}
-                  </h2>
-                  <p className="text-xs text-[#78533A]">
-                    {t.customizeTitle} • ₱{customizingProduct.price}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCustomizingProduct(null)}
-                className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Product Detail, Options & Reviews Modal */}
+      {customizingProduct && (() => {
+        const heroImageUrl =
+          customizingProduct.modal_image_url || customizingProduct.image_url;
+        const isCutoutFallback = Boolean(
+          !customizingProduct.modal_image_url &&
+            customizingProduct.image_url &&
+            /\.(png|webp)(\?|$)/i.test(customizingProduct.image_url)
+        );
+        const isFavorited = Boolean(favoriteIds[customizingProduct.id]);
+        const modalReviewSummary = reviewSummaries[customizingProduct.id];
+        const modalIsSilog = customizingProduct.category === 'silog';
+        const modalCanOrder =
+          customizingProduct.in_stock && !customizingProduct.is_coming_soon;
+        const modalUnitPrice =
+          customizingProduct.price +
+          (modalIsSilog
+            ? getSilogExtraPrice({
+                egg: selectedEgg ?? undefined,
+                rice: selectedRice ?? undefined,
+                extraEgg: selectedExtraEgg,
+                extraRice: selectedExtraRice,
+              })
+            : 0);
+        const myExistingReview = profile?.user_id
+          ? productReviews.find((r) => r.user_id === profile.user_id)
+          : null;
 
-            <form onSubmit={handleConfirmSilogOptions} className="space-y-4">
-              {/* Choice of Egg */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
-                    {t.eggChoiceLabel}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
-                    {t.requiredBadge}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2">
-                  {EGG_OPTIONS.map((opt) => {
-                    const active = selectedEgg === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setSelectedEgg(opt.id)}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between text-xs font-bold transition cursor-pointer ${
-                          active
-                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2">
-                          <span
-                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                              active
-                                ? 'border-amber-300 bg-amber-400 text-[#2D180A]'
-                                : 'border-amber-300'
-                            }`}
-                          >
-                            {active && <Check className="w-2.5 h-2.5" />}
-                          </span>
-                          <span>{opt.label[language]}</span>
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCustomizingProduct(null)}
+            className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+            >
+              {modalView === 'details' ? (
+                <>
+                  {/* Scrollable Hero + Content */}
+                  <div className="overflow-y-auto flex-1">
+                    {/* Full-Bleed Hero Image Banner */}
+                    <div className="relative w-full h-56 sm:h-64 bg-[#FAF8F5] flex items-center justify-center overflow-hidden">
+                      {heroImageUrl ? (
+                        isCutoutFallback ? (
+                          <img
+                            src={heroImageUrl}
+                            alt={customizingProduct.name}
+                            className="w-full h-full object-contain p-5 drop-shadow-[0_18px_20px_rgba(45,24,10,0.22)]"
+                          />
+                        ) : (
+                          <img
+                            src={heroImageUrl}
+                            alt={customizingProduct.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )
+                      ) : (
+                        <span className="text-7xl select-none drop-shadow-[0_12px_12px_rgba(45,24,10,0.14)]">
+                          {customizingProduct.emoji}
                         </span>
-                        {opt.extraPrice > 0 && (
-                          <span
-                            className={`font-black ${
-                              active ? 'text-amber-300' : 'text-[#C84B11]'
+                      )}
+
+                      {/* Top-Right Floating Glass Buttons (Close + Favorite) */}
+                      <div className="absolute top-3.5 right-3.5 flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCustomizingProduct(null)}
+                          aria-label="Close"
+                          className="w-9 h-9 rounded-full bg-white/85 hover:bg-white backdrop-blur-sm text-[#3B2A20] shadow-md flex items-center justify-center cursor-pointer transition"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(customizingProduct.id)}
+                          aria-label="Favorite"
+                          className="w-9 h-9 rounded-full bg-white/85 hover:bg-white backdrop-blur-sm text-[#3B2A20] shadow-md flex items-center justify-center cursor-pointer transition"
+                        >
+                          <Heart
+                            className={`w-4 h-4 transition ${
+                              isFavorited
+                                ? 'fill-[#E05E14] text-[#E05E14]'
+                                : 'text-[#5C493C]'
                             }`}
-                          >
-                            +₱{opt.extraPrice}
+                          />
+                        </button>
+                      </div>
+
+                      {!customizingProduct.in_stock &&
+                        !customizingProduct.is_coming_soon && (
+                          <span className="absolute bottom-3 left-4 text-[11px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-lg bg-stone-900/85 text-white">
+                            {t.soldOutToday}
                           </span>
                         )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                    </div>
 
-              {/* Choice of Rice */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
-                    {t.riceChoiceLabel}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
-                    {t.requiredBadge}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {RICE_OPTIONS.map((opt) => {
-                    const active = selectedRice === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setSelectedRice(opt.id)}
-                        className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                          active
-                            ? 'bg-[#C84B11] text-white border-[#C84B11]'
-                            : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
-                        }`}
-                      >
-                        {active && <Check className="w-3.5 h-3.5" />}
-                        <span>{opt.label[language]}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                    {/* White Body: Badge -> Title & Price -> Description -> Reviews Link -> Options */}
+                    <div className="px-5 pt-4 pb-5 space-y-5 bg-white">
+                      <div className="space-y-2">
+                        {customizingProduct.badge && (
+                          <div>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full ${
+                                customizingProduct.is_coming_soon
+                                  ? 'bg-amber-100/90 text-amber-900'
+                                  : 'bg-[#FDEBD7] text-[#C4551A]'
+                              }`}
+                            >
+                              {!customizingProduct.is_coming_soon && (
+                                <Flame className="w-3 h-3 fill-[#D85422] text-[#D85422]" />
+                              )}
+                              {customizingProduct.badge}
+                            </span>
+                          </div>
+                        )}
 
-              {/* Optional Extra Egg (+₱25, excludes Tamagoyaki) */}
-              <div className="space-y-2 pt-1 border-t border-amber-200/60">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
-                    {t.extraEggLabel}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-[#78533A]">
-                    {t.optionalBadge}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {EXTRA_EGG_OPTIONS.map((opt) => {
-                    const active = selectedExtraEgg === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedExtraEgg(active ? null : opt.id)
-                        }
-                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs font-bold transition cursor-pointer ${
-                          active
-                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
-                        }`}
-                      >
-                        <span className="truncate">{opt.label[language]}</span>
-                        <span
-                          className={`shrink-0 font-black ${
-                            active ? 'text-amber-300' : 'text-[#C84B11]'
-                          }`}
+                        <div className="flex items-baseline justify-between gap-3">
+                          <h2 className="font-black text-[22px] text-[#1E140E] leading-tight tracking-tight">
+                            {customizingProduct.name}
+                          </h2>
+                          <span className="font-black text-[20px] text-[#D4621A] shrink-0">
+                            ₱{customizingProduct.price}
+                          </span>
+                        </div>
+
+                        {/* Full Description */}
+                        <p className="text-[13px] text-[#6B5B50] leading-relaxed">
+                          {language === 'tl' && customizingProduct.description_tl
+                            ? customizingProduct.description_tl
+                            : customizingProduct.description}
+                        </p>
+
+                        {/* Clean Inline Link to Reviews */}
+                        <button
+                          type="button"
+                          onClick={() => void openReviewsView(customizingProduct)}
+                          className="w-full pt-1 flex items-center justify-between gap-2 text-left group/rev cursor-pointer"
                         >
-                          +₱{opt.extraPrice}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                          <span className="flex items-center gap-1.5 text-xs text-[#6B5B50]">
+                            <Star className="w-4 h-4 fill-[#F5B700] text-[#F5B700] shrink-0" />
+                            {modalReviewSummary && modalReviewSummary.count > 0 ? (
+                              <span>
+                                <strong className="text-[#1E140E]">
+                                  {modalReviewSummary.average.toFixed(1)}
+                                </strong>{' '}
+                                • {t.reviewsCountLink(modalReviewSummary.count)}
+                              </span>
+                            ) : (
+                              <span>{t.reviewsEmptyLink}</span>
+                            )}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#B85214] group-hover/rev:underline shrink-0">
+                            {t.reviewsViewLink}
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </button>
+                      </div>
 
-              {/* Optional Extra Rice (Plain +₱35 / Garlic +₱45) */}
-              <div className="space-y-2 pt-1 border-t border-amber-200/60">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
-                    {t.extraRiceLabel}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-[#78533A]">
-                    {t.optionalBadge}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {EXTRA_RICE_OPTIONS.map((opt) => {
-                    const active = selectedExtraRice === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedExtraRice(active ? null : opt.id)
-                        }
-                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs font-bold transition cursor-pointer ${
-                          active
-                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
-                        }`}
-                      >
-                        <span className="truncate">{opt.label[language]}</span>
-                        <span
-                          className={`shrink-0 font-black ${
-                            active ? 'text-amber-300' : 'text-[#C84B11]'
-                          }`}
+                      {/* Options Form (only for orderable Silog items; non-silog submits via footer form attr) */}
+                      {modalCanOrder && (
+                        <form
+                          id="product-modal-form"
+                          onSubmit={handleConfirmProductModal}
+                          className="space-y-5"
                         >
-                          +₱{opt.extraPrice}
-                        </span>
+                          {modalIsSilog && (
+                            <>
+                              {/* Choice of Egg */}
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2D180A]">
+                                    {t.eggChoiceLabel}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F2] border border-[#EBE6DF] text-[#7A6B60]">
+                                    {t.requiredBadge}
+                                  </span>
+                                </div>
+                                <div className="space-y-2">
+                                  {EGG_OPTIONS.map((opt) => {
+                                    const active = selectedEgg === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => setSelectedEgg(opt.id)}
+                                        className={`w-full px-3.5 py-3 rounded-xl border text-left flex items-center justify-between text-[13px] transition cursor-pointer ${
+                                          active
+                                            ? 'bg-[#FFF7ED] border-[#E09B5A] text-[#1E140E] font-bold'
+                                            : 'bg-white border-[#ECE7E1] hover:border-[#D9CFC4] text-[#2D180A] font-medium'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2.5">
+                                          <span
+                                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                              active
+                                                ? 'border-[#D96A1B]'
+                                                : 'border-[#CFC8C0]'
+                                            }`}
+                                          >
+                                            {active && (
+                                              <span className="w-2 h-2 rounded-full bg-[#D96A1B]" />
+                                            )}
+                                          </span>
+                                          <span>{opt.label[language]}</span>
+                                        </span>
+                                        {opt.extraPrice > 0 && (
+                                          <span className="text-xs font-bold text-[#C85A17]">
+                                            +₱{opt.extraPrice}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Choice of Rice */}
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2D180A]">
+                                    {t.riceChoiceLabel}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F2] border border-[#EBE6DF] text-[#7A6B60]">
+                                    {t.requiredBadge}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                  {RICE_OPTIONS.map((opt) => {
+                                    const active = selectedRice === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => setSelectedRice(opt.id)}
+                                        className={`px-3 py-3 rounded-xl border text-[13px] flex items-center justify-between gap-1.5 transition cursor-pointer ${
+                                          active
+                                            ? 'bg-[#FFF7ED] border-[#E09B5A] text-[#1E140E] font-bold'
+                                            : 'bg-white border-[#ECE7E1] hover:border-[#D9CFC4] text-[#2D180A] font-medium'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <span
+                                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                              active
+                                                ? 'border-[#D96A1B]'
+                                                : 'border-[#CFC8C0]'
+                                            }`}
+                                          >
+                                            {active && (
+                                              <span className="w-2 h-2 rounded-full bg-[#D96A1B]" />
+                                            )}
+                                          </span>
+                                          <span className="truncate">
+                                            {opt.label[language]}
+                                          </span>
+                                        </span>
+                                        {active && (
+                                          <Check className="w-3.5 h-3.5 text-[#C88A4B] shrink-0" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Optional Extra Egg (+₱25, excludes Tamagoyaki) */}
+                              <div className="space-y-2.5 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2D180A]">
+                                    {t.extraEggLabel}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F2] border border-[#EBE6DF] text-[#7A6B60]">
+                                    {t.optionalBadge}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {EXTRA_EGG_OPTIONS.map((opt) => {
+                                    const active = selectedExtraEgg === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedExtraEgg(
+                                            active ? null : opt.id
+                                          )
+                                        }
+                                        className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-1 text-xs transition cursor-pointer ${
+                                          active
+                                            ? 'bg-[#FFF7ED] border-[#E09B5A] text-[#1E140E] font-bold'
+                                            : 'bg-white border-[#ECE7E1] hover:border-[#D9CFC4] text-[#2D180A] font-medium'
+                                        }`}
+                                      >
+                                        <span className="truncate">
+                                          {opt.label[language]}
+                                        </span>
+                                        <span className="shrink-0 font-bold text-[#C85A17]">
+                                          +₱{opt.extraPrice}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Optional Extra Rice (Plain +₱35 / Garlic +₱45) */}
+                              <div className="space-y-2.5 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2D180A]">
+                                    {t.extraRiceLabel}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F5F2] border border-[#EBE6DF] text-[#7A6B60]">
+                                    {t.optionalBadge}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {EXTRA_RICE_OPTIONS.map((opt) => {
+                                    const active = selectedExtraRice === opt.id;
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedExtraRice(
+                                            active ? null : opt.id
+                                          )
+                                        }
+                                        className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-1 text-xs transition cursor-pointer ${
+                                          active
+                                            ? 'bg-[#FFF7ED] border-[#E09B5A] text-[#1E140E] font-bold'
+                                            : 'bg-white border-[#ECE7E1] hover:border-[#D9CFC4] text-[#2D180A] font-medium'
+                                        }`}
+                                      >
+                                        <span className="truncate">
+                                          {opt.label[language]}
+                                        </span>
+                                        <span className="shrink-0 font-bold text-[#C85A17]">
+                                          +₱{opt.extraPrice}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </form>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sticky Bottom Action Bar */}
+                  <div className="shrink-0 bg-white border-t border-[#F0EAE2] px-5 py-3.5">
+                    {customizingProduct.is_coming_soon ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomizingProduct(null);
+                          setIsWishlistOpen(true);
+                        }}
+                        className="w-full bg-amber-50 hover:bg-amber-100 text-[#9A3412] border border-amber-300 font-black py-3 px-4 rounded-xl text-sm cursor-pointer"
+                      >
+                        {t.voteNotify}
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
+                    ) : !modalCanOrder ? (
+                      <div className="w-full bg-stone-100 text-stone-500 font-bold py-3 px-4 rounded-xl text-sm text-center">
+                        {t.soldOutToday} • {t.backTomorrow}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <div className="inline-flex items-center gap-2.5 bg-[#FAF8F5] border border-[#ECE7E1] rounded-xl px-2.5 py-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomQty((q) => Math.max(1, q - 1))
+                            }
+                            aria-label="Decrease quantity"
+                            className="w-6 h-6 rounded-full bg-white border border-[#ECE7E1] flex items-center justify-center text-[#5C493C] hover:text-[#1E140E] cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-sm font-black min-w-5 text-center text-[#1E140E]">
+                            {customQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCustomQty((q) => q + 1)}
+                            aria-label="Increase quantity"
+                            className="w-6 h-6 rounded-full bg-white border border-[#ECE7E1] flex items-center justify-center text-[#5C493C] hover:text-[#1E140E] cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
-              {/* Quantity & Confirm */}
-              <div className="flex items-center justify-between pt-2 border-t border-amber-200/70 gap-3">
-                <div className="inline-flex items-center gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
-                    className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="text-sm font-black min-w-5 text-center text-[#2D180A]">
-                    {customQty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCustomQty((q) => q + 1)}
-                    className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
+                        <button
+                          type="submit"
+                          form="product-modal-form"
+                          disabled={
+                            modalIsSilog && (!selectedEgg || !selectedRice)
+                          }
+                          className="flex-1 bg-gradient-to-r from-[#F08823] to-[#E05E14] hover:from-[#E57B17] hover:to-[#CF500C] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold py-3 px-4 rounded-xl text-sm shadow-[0_6px_16px_rgba(224,94,20,0.3)] cursor-pointer transition"
+                        >
+                          {modalIsSilog && (!selectedEgg || !selectedRice)
+                            ? t.selectOptionsHint
+                            : t.addToBasket(modalUnitPrice * customQty)}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* Built-In Neighbor Reviews View */
+                <div className="p-5 space-y-4 overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#F0EAE2] pb-3">
+                    <button
+                      type="button"
+                      onClick={() => setModalView('details')}
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#5C3A21] hover:text-[#2D180A] px-2.5 py-1.5 rounded-xl bg-[#FAF8F5] hover:bg-amber-50 border border-[#ECE7E1] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      {t.backToItemBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomizingProduct(null)}
+                      aria-label="Close"
+                      className="w-8 h-8 rounded-full bg-[#FAF8F5] hover:bg-stone-100 border border-[#ECE7E1] text-[#5C3A21] flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={!selectedEgg || !selectedRice}
-                  className="flex-1 bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black py-3 px-4 rounded-2xl text-sm shadow-sm cursor-pointer"
-                >
-                  {selectedEgg && selectedRice
-                    ? t.addToBasket(
-                        (customizingProduct.price +
-                          getSilogExtraPrice({
-                            egg: selectedEgg,
-                            rice: selectedRice,
-                            extraEgg: selectedExtraEgg,
-                            extraRice: selectedExtraRice,
-                          })) *
-                          customQty
-                      )
-                    : t.selectOptionsHint}
-                </button>
-              </div>
-            </form>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-black text-lg text-[#1E140E]">
+                        {customizingProduct.name}
+                      </h2>
+                      <p className="text-xs text-[#6B5B50]">
+                        {t.reviewsSectionTitle}
+                      </p>
+                    </div>
+                    {modalReviewSummary && modalReviewSummary.count > 0 && (
+                      <div className="text-right">
+                        <div className="inline-flex items-center gap-1 font-black text-lg text-[#1E140E]">
+                          <Star className="w-4 h-4 fill-[#F5B700] text-[#F5B700]" />
+                          {modalReviewSummary.average.toFixed(1)}
+                        </div>
+                        <p className="text-[11px] text-[#6B5B50]">
+                          {t.reviewsCountLink(modalReviewSummary.count)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Write / Edit Review Form */}
+                  {isLoggedIn ? (
+                    <form
+                      onSubmit={handleSubmitReview}
+                      className="bg-[#FFF7ED] border border-[#F2D5B3] rounded-2xl p-3.5 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#2D180A]">
+                          {myExistingReview
+                            ? t.editReviewTitle
+                            : t.writeReviewTitle}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setReviewRating(star)}
+                              aria-label={`Rate ${star} stars`}
+                              className="p-0.5 cursor-pointer"
+                            >
+                              <Star
+                                className={`w-5 h-5 transition ${
+                                  star <= reviewRating
+                                    ? 'fill-[#F5B700] text-[#F5B700]'
+                                    : 'text-[#E3D5C5]'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        value={reviewComment}
+                        onChange={(e) => setReviewComment(e.target.value)}
+                        placeholder={t.reviewCommentPlaceholder}
+                        className="w-full rounded-xl bg-white border border-[#ECE7E1] px-3 py-2 text-xs text-[#1E140E] focus:outline-none focus:border-[#E09B5A]"
+                      />
+
+                      {reviewsError && (
+                        <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                          {reviewsError}
+                        </p>
+                      )}
+
+                      {reviewSavedNotice && (
+                        <p className="text-xs text-[#1E5631] bg-[#E9F5EC] border border-[#B7DFC2] rounded-xl px-3 py-2 font-bold">
+                          ✓ {t.reviewSavedMsg}
+                        </p>
+                      )}
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={submittingReview}
+                          className="bg-gradient-to-r from-[#F08823] to-[#E05E14] hover:from-[#E57B17] hover:to-[#CF500C] disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer"
+                        >
+                          {submittingReview
+                            ? t.submittingReviewBtn
+                            : myExistingReview
+                            ? t.updateReviewBtn
+                            : t.submitReviewBtn}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="bg-[#FAF8F5] border border-[#ECE7E1] rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                      <p className="text-xs text-[#5C493C] font-medium">
+                        {t.loginToReviewHint}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIsLoginOpen(true)}
+                        className="shrink-0 bg-[#2D180A] hover:bg-[#1E140E] text-white text-xs font-extrabold px-3.5 py-2 rounded-xl cursor-pointer"
+                      >
+                        {t.loginBtn}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Reviews List */}
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+                    {loadingReviews ? (
+                      <p className="text-xs text-[#6B5B50] text-center py-6">
+                        {t.loadingReviews}
+                      </p>
+                    ) : productReviews.length === 0 ? (
+                      <div className="bg-[#FAF8F5] border border-[#ECE7E1] rounded-2xl p-5 text-center text-xs text-[#6B5B50]">
+                        {t.noReviewsYetBody}
+                      </div>
+                    ) : (
+                      productReviews.map((rev) => (
+                        <div
+                          key={rev.id}
+                          className="bg-white border border-[#ECE7E1] rounded-2xl p-3.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-extrabold text-xs text-[#1E140E] truncate">
+                                {rev.reviewer_name}
+                              </span>
+                              {rev.tower && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FDEBD7] text-[#B85214] shrink-0">
+                                  {rev.tower}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3.5 h-3.5 ${
+                                    s <= rev.rating
+                                      ? 'fill-[#F5B700] text-[#F5B700]'
+                                      : 'text-[#E3D5C5]'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                          {rev.comment && (
+                            <p className="text-xs text-[#5C493C] leading-relaxed">
+                              {rev.comment}
+                            </p>
+                          )}
+                          <p className="text-[10px] text-[#9A8A7E]">
+                            {new Date(rev.created_at).toLocaleDateString(
+                              language === 'tl' ? 'en-PH' : 'en-US',
+                              { month: 'short', day: 'numeric', year: 'numeric' }
+                            )}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Sunshine 100 Condo Checkout Modal */}
       {isCheckoutOpen && (

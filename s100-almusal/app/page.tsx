@@ -6,6 +6,7 @@ import {
   CustomerProfile,
   OrderRecord,
   Product,
+  ProductRatingSummary,
   WishlistItem,
 } from '@/lib/types';
 import StorefrontClient from '@/components/StorefrontClient';
@@ -18,6 +19,7 @@ export default async function HomePage() {
   let wishlist: WishlistItem[] = FALLBACK_WISHLIST;
   let initialProfile: CustomerProfile | null = null;
   let initialOrders: OrderRecord[] = [];
+  let reviewSummaries: Record<string, ProductRatingSummary> = {};
   let isLoggedIn = false;
   let isAdmin = false;
   let hasNetworkError = false;
@@ -26,7 +28,7 @@ export default async function HomePage() {
     try {
       const supabase = await createClient();
 
-      const [productsRes, wishlistRes, authRes] = await Promise.all([
+      const [productsRes, wishlistRes, reviewsRes, authRes] = await Promise.all([
         supabase
           .from('products')
           .select('*')
@@ -37,11 +39,29 @@ export default async function HomePage() {
           .select('*')
           .order('votes', { ascending: false })
           .limit(15),
+        supabase.from('product_reviews').select('product_id, rating'),
         supabase.auth.getUser(),
       ]);
 
       const dbProducts = productsRes.data;
       const dbWishlist = wishlistRes.data;
+      const dbReviews = reviewsRes.data;
+
+      if (dbReviews && dbReviews.length > 0) {
+        const totals: Record<string, { sum: number; count: number }> = {};
+        for (const r of dbReviews) {
+          const pid = String(r.product_id);
+          if (!totals[pid]) totals[pid] = { sum: 0, count: 0 };
+          totals[pid].sum += Number(r.rating) || 0;
+          totals[pid].count += 1;
+        }
+        reviewSummaries = Object.fromEntries(
+          Object.entries(totals).map(([pid, v]) => [
+            pid,
+            { average: Number((v.sum / v.count).toFixed(1)), count: v.count },
+          ])
+        );
+      }
 
       if (
         productsRes.error ||
@@ -105,6 +125,7 @@ export default async function HomePage() {
     <StorefrontClient
       initialProducts={products}
       initialWishlist={wishlist}
+      initialReviewSummaries={reviewSummaries}
       initialProfile={initialProfile}
       initialOrders={initialOrders}
       initialIsLoggedIn={isLoggedIn}

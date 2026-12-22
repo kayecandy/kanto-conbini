@@ -15,6 +15,7 @@ import {
   toggleProductFieldAction,
   updateOrderStatusAction,
   updateProductImageAction,
+  updateProductModalImageAction,
 } from '@/app/actions/store';
 import { formatOrderItemOptions } from '@/lib/options';
 
@@ -57,7 +58,9 @@ export default function AdminDashboardClient({
   const [category, setCategory] = useState<ProductCategory>('sari_sari');
   const [emoji, setEmoji] = useState('🍳');
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
+  const [newModalImageFile, setNewModalImageFile] = useState<File | null>(null);
   const [uploadingProductId, setUploadingProductId] = useState<string | null>(null);
+  const [uploadingModalProductId, setUploadingModalProductId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isComingSoon, setIsComingSoon] = useState(false);
 
@@ -158,19 +161,53 @@ export default function AdminDashboardClient({
     }
   }
 
+  async function handleExistingProductModalPhotoUpload(
+    product: Product,
+    file: File | undefined
+  ) {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingModalProductId(product.id);
+    try {
+      const publicUrl = await uploadImageToStorage(file, `${product.name}-modal`);
+      const res = await updateProductModalImageAction(product.id, publicUrl);
+      if (!res.success) {
+        setUploadError(res.error || 'Could not save modal image URL.');
+      } else {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === product.id ? { ...p, modal_image_url: publicUrl } : p
+          )
+        );
+        router.refresh();
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploadingModalProductId(null);
+    }
+  }
+
   function handleAddProduct(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !price) return;
     setUploadError(null);
     startTransition(async () => {
       let imageUrl: string | null = null;
-      if (newImageFile) {
-        try {
+      let modalImageUrl: string | null = null;
+      try {
+        if (newImageFile) {
           imageUrl = await uploadImageToStorage(newImageFile, name);
-        } catch (err) {
-          setUploadError(err instanceof Error ? err.message : 'Image upload failed.');
-          return;
         }
+        if (newModalImageFile) {
+          modalImageUrl = await uploadImageToStorage(
+            newModalImageFile,
+            `${name}-modal`
+          );
+        }
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Image upload failed.');
+        return;
       }
 
       const res = await addProductAction({
@@ -180,6 +217,7 @@ export default function AdminDashboardClient({
         category,
         emoji,
         image_url: imageUrl,
+        modal_image_url: modalImageUrl,
         is_coming_soon: isComingSoon,
       });
       if (res.success) {
@@ -187,6 +225,7 @@ export default function AdminDashboardClient({
         setDescription('');
         setPrice('');
         setNewImageFile(null);
+        setNewModalImageFile(null);
         router.refresh();
       }
     });
@@ -408,15 +447,26 @@ export default function AdminDashboardClient({
                 </label>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#5C3A21] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer hover:bg-amber-100">
-                  <span>📷 {newImageFile ? newImageFile.name : 'Upload Food Photo (optional)'}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => setNewImageFile(e.target.files?.[0] || null)}
-                    className="hidden"
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-[#5C3A21] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer hover:bg-amber-100">
+                    <span>📷 {newImageFile ? newImageFile.name : 'Card Photo (optional)'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => setNewImageFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-[#5C3A21] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer hover:bg-amber-100">
+                    <span>🖼️ {newModalImageFile ? newModalImageFile.name : 'Modal Photo (optional)'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => setNewModalImageFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
 
                 <button
                   type="submit"
@@ -441,17 +491,28 @@ export default function AdminDashboardClient({
                   className="p-3.5 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3">
-                    {product.image_url ? (
-                      <img
-                        src={product.image_url}
-                        alt={product.name}
-                        className="w-12 h-12 rounded-xl object-cover border border-amber-200 shrink-0"
-                      />
-                    ) : (
-                      <span className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl shrink-0">
-                        {product.emoji}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {product.image_url ? (
+                        <img
+                          src={product.image_url}
+                          alt={product.name}
+                          title="Card Photo"
+                          className="w-12 h-12 rounded-xl object-contain bg-amber-50/50 border border-amber-200 shrink-0"
+                        />
+                      ) : (
+                        <span className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                          {product.emoji}
+                        </span>
+                      )}
+                      {product.modal_image_url && (
+                        <img
+                          src={product.modal_image_url}
+                          alt={`${product.name} modal`}
+                          title="Modal Banner Photo"
+                          className="w-12 h-12 rounded-xl object-cover border border-orange-300 shrink-0"
+                        />
+                      )}
+                    </div>
                     <div>
                       <p className="font-extrabold text-sm text-[#2D180A]">
                         {product.name}{' '}
@@ -476,8 +537,8 @@ export default function AdminDashboardClient({
                       {uploadingProductId === product.id
                         ? 'Uploading...'
                         : product.image_url
-                        ? '📷 Change Photo'
-                        : '📷 Add Photo'}
+                        ? '📷 Card Photo'
+                        : '📷 Add Card Photo'}
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
@@ -487,6 +548,38 @@ export default function AdminDashboardClient({
                         }
                         onChange={(e) => {
                           void handleExistingProductPhotoUpload(
+                            product,
+                            e.target.files?.[0]
+                          );
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <label
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        uploadingModalProductId === product.id
+                          ? 'bg-orange-100 text-orange-900 border-orange-300 opacity-70'
+                          : product.modal_image_url
+                          ? 'bg-orange-50 text-[#9A3412] border-orange-200 hover:bg-orange-100'
+                          : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      {uploadingModalProductId === product.id
+                        ? 'Uploading...'
+                        : product.modal_image_url
+                        ? '🖼️ Modal Photo'
+                        : '🖼️ Add Modal Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={
+                          !isSupabaseConnected ||
+                          uploadingModalProductId === product.id
+                        }
+                        onChange={(e) => {
+                          void handleExistingProductModalPhotoUpload(
                             product,
                             e.target.files?.[0]
                           );

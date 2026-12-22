@@ -14,6 +14,8 @@ import {
   OrderRecord,
   OrderStatus,
   ProductCategory,
+  ProductRatingSummary,
+  ProductReview,
 } from '@/lib/types';
 
 function generateOrderCode(): string {
@@ -353,6 +355,7 @@ export async function addProductAction(formData: {
   category: ProductCategory;
   emoji: string;
   image_url?: string | null;
+  modal_image_url?: string | null;
   is_coming_soon: boolean;
 }) {
   const supabase = await createClient();
@@ -364,6 +367,7 @@ export async function addProductAction(formData: {
     category: formData.category,
     emoji: formData.emoji || '🍳',
     image_url: formData.image_url || null,
+    modal_image_url: formData.modal_image_url || null,
     badge:
       formData.category === 'sari_sari' && !formData.is_coming_soon
         ? 'Bagong Stock'
@@ -392,4 +396,132 @@ export async function updateProductImageAction(
   revalidatePath('/');
   revalidatePath('/admin');
   return { success: true };
+}
+
+export async function updateProductModalImageAction(
+  productId: string,
+  modalImageUrl: string | null
+) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from('products')
+    .update({ modal_image_url: modalImageUrl })
+    .eq('id', productId);
+
+  if (error) return { success: false, error: error.message };
+  revalidatePath('/');
+  revalidatePath('/admin');
+  return { success: true };
+}
+
+export async function getProductReviewsAction(productId: string): Promise<{
+  success: boolean;
+  reviews: ProductReview[];
+  summary: ProductRatingSummary;
+  error?: string;
+}> {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: true, reviews: [], summary: { average: 0, count: 0 } };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('product_reviews')
+    .select('id, product_id, user_id, reviewer_name, tower, rating, comment, created_at, updated_at')
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    return {
+      success: false,
+      reviews: [],
+      summary: { average: 0, count: 0 },
+      error: error.message,
+    };
+  }
+
+  const reviews = (data || []).map((r) => ({
+    ...r,
+    rating: Number(r.rating),
+  })) as ProductReview[];
+
+  const count = reviews.length;
+  const average =
+    count > 0
+      ? Number(
+          (reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(1)
+        )
+      : 0;
+
+  return { success: true, reviews, summary: { average, count } };
+}
+
+export async function submitProductReviewAction(input: {
+  productId: string;
+  rating: number;
+  comment: string;
+}): Promise<{
+  success: boolean;
+  reviews?: ProductReview[];
+  summary?: ProductRatingSummary;
+  error?: string;
+}> {
+  const rating = Math.round(Number(input.rating));
+  if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+    return { success: false, error: 'Please select a star rating from 1 to 5.' };
+  }
+
+  const comment = input.comment.trim().slice(0, 1000);
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Database is not connected.' };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { success: false, error: 'Please log in to submit a review.' };
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('full_name, username, tower')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  const reviewerName =
+    profile?.full_name?.trim() ||
+    profile?.username?.trim() ||
+    user.email?.split('@')[0] ||
+    'Neighbor';
+
+  const { error } = await supabase.from('product_reviews').upsert(
+    {
+      product_id: input.productId,
+      user_id: user.id,
+      reviewer_name: reviewerName,
+      tower: profile?.tower ?? null,
+      rating,
+      comment,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'product_id,user_id' }
+  );
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  const fresh = await getProductReviewsAction(input.productId);
+  revalidatePath('/');
+  return {
+    success: true,
+    reviews: fresh.reviews,
+    summary: fresh.summary,
+  };
 }

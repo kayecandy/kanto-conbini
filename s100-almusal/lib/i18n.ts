@@ -143,6 +143,21 @@ export interface StorefrontCopy {
   chatSendBtn: string;
   chatRegarding: (code: string) => string;
   chatClearBtn: string;
+  reviewsCountLink: (count: number) => string;
+  reviewsEmptyLink: string;
+  reviewsViewLink: string;
+  reviewsSectionTitle: string;
+  backToItemBtn: string;
+  writeReviewTitle: string;
+  editReviewTitle: string;
+  reviewCommentPlaceholder: string;
+  submitReviewBtn: string;
+  updateReviewBtn: string;
+  submittingReviewBtn: string;
+  loginToReviewHint: string;
+  loadingReviews: string;
+  noReviewsYetBody: string;
+  reviewSavedMsg: string;
 }
 
 export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
@@ -251,7 +266,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     riceChoiceLabel: '🍚 Choice of Rice',
     extraEggLabel: '➕ Extra Egg (+₱25)',
     extraRiceLabel: '➕ Extra Rice',
-    requiredBadge: 'Required',
+    requiredBadge: 'Required • Pick 1',
     optionalBadge: 'Optional',
     quantityLabel: 'Quantity',
     addToBasket: (total) => `Add to Basket • ₱${total}`,
@@ -314,6 +329,22 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     chatSendBtn: 'Send',
     chatRegarding: (code) => `Regarding Order #${code}`,
     chatClearBtn: 'Clear',
+    reviewsCountLink: (count) =>
+      count === 1 ? '1 review' : `${count} reviews`,
+    reviewsEmptyLink: 'No reviews yet • Be the first to review',
+    reviewsViewLink: 'See reviews',
+    reviewsSectionTitle: 'Neighbor Reviews',
+    backToItemBtn: 'Back to Item',
+    writeReviewTitle: 'Leave a Review',
+    editReviewTitle: 'Update Your Review',
+    reviewCommentPlaceholder: 'How was it? Share a quick note for neighbors...',
+    submitReviewBtn: 'Post Review',
+    updateReviewBtn: 'Update Review',
+    submittingReviewBtn: 'Saving...',
+    loginToReviewHint: 'Log in to rate and leave a review.',
+    loadingReviews: 'Loading reviews...',
+    noReviewsYetBody: 'No reviews for this item yet. Be the first neighbor to share how it tastes!',
+    reviewSavedMsg: 'Thanks for your review!',
   },
   tl: {
     storeTag: 'Almusal & Tindahan',
@@ -420,10 +451,10 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     riceChoiceLabel: '🍚 Pili ng Kanin',
     extraEggLabel: '➕ Extra Itlog (+₱25)',
     extraRiceLabel: '➕ Extra Kanin',
-    requiredBadge: 'Pumili ng 1',
+    requiredBadge: 'Required • Pumili ng 1',
     optionalBadge: 'Optional',
     quantityLabel: 'Dami',
-    addToBasket: (total) => `Idagdag sa Bayong • ₱${total}`,
+    addToBasket: (total) => `Idagdag sa Basket • ₱${total}`,
     selectOptionsHint: 'Pumili muna ng itlog at kanin',
     inBasketBadge: (count) => `${count} sa bayong`,
     addMoreBtn: 'Dagdag',
@@ -483,5 +514,21 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     chatSendBtn: 'Send',
     chatRegarding: (code) => `Tungkol sa Order #${code}`,
     chatClearBtn: 'Clear',
+    reviewsCountLink: (count) =>
+      count === 1 ? '1 review' : `${count} reviews`,
+    reviewsEmptyLink: 'Wala pang review • Maunang mag-review',
+    reviewsViewLink: 'Tingnan ang mga review',
+    reviewsSectionTitle: 'Reviews ng mga Kapitbahay',
+    backToItemBtn: 'Balik sa Item',
+    writeReviewTitle: 'Mag-iwan ng Review',
+    editReviewTitle: 'I-update ang Review Mo',
+    reviewCommentPlaceholder: 'Kumusta ang lasa? Mag-share ng review para sa kapitbahay...',
+    submitReviewBtn: 'I-post ang Review',
+    updateReviewBtn: 'I-update ang Review',
+    submittingReviewBtn: 'Sine-save...',
+    loginToReviewHint: 'Mag-log in muna para makapag-rate at makapag-review.',
+    loadingReviews: 'Kinukuha ang reviews...',
+    noReviewsYetBody: 'Wala pang review para dito. Ikaw na ang maunang mag-share ng feedback!',
+    reviewSavedMsg: 'Salamat sa review mo!',
   },
 };

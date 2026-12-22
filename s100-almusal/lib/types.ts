@@ -41,6 +41,7 @@ export interface Product {
   category: ProductCategory;
   emoji: string;
   image_url?: string | null;
+  modal_image_url?: string | null;
   badge: string | null;
   in_stock: boolean;
   is_coming_soon: boolean;
@@ -60,6 +61,23 @@ export interface WishlistItem {
   item_name: string;
   requested_by_tower: string;
   votes: number;
+}
+
+export interface ProductReview {
+  id: string;
+  product_id: string;
+  user_id: string;
+  reviewer_name: string;
+  tower: SunshineTower | null;
+  rating: number;
+  comment: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ProductRatingSummary {
+  average: number;
+  count: number;
 }
 
 export interface CustomerProfile {
