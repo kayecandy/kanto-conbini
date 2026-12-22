@@ -24,6 +24,7 @@ import { Language, STOREFRONT_COPY } from '@/lib/i18n';
 import { formatOrderItemOptions } from '@/lib/options';
 import { updateMyOrderPaymentAction } from '@/app/actions/store';
 import { FloatingInput } from '@/components/FloatingField';
+import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
 
 interface ActiveOrderTrackerBarProps {
   activeOrders: OrderRecord[];
@@ -183,6 +184,8 @@ export default function ActiveOrderTrackerBar({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useLockBodyScroll(Boolean(paymentModalOrder));
 
   // Keep selectedIndex in bounds when activeOrders changes
   useEffect(() => {

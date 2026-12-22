@@ -6,8 +6,6 @@
 }
 
 html {
-  max-width: 100%;
-  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: manipulation;
@@ -17,8 +15,6 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  max-width: 100%;
-  overflow-x: clip;
 }
 
 /* Scale the mobile layout proportionally below 450px so everything stays visible */

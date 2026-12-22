@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useTransition, useEffect } from 'react';
+import React, { useState, useMemo, useTransition, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -77,6 +77,7 @@ import { FloatingInput, FloatingTextarea } from '@/components/FloatingField';
 import ActiveOrderTrackerBar from '@/components/ActiveOrderTrackerBar';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
 import { createClient } from '@/lib/supabase/client';
+import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
 
 interface StorefrontClientProps {
   initialProducts: Product[];
@@ -158,6 +159,51 @@ export default function StorefrontClient({
   // Product Detail / Options & Reviews Modal State
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
   const [modalView, setModalView] = useState<'details' | 'reviews'>('details');
+  type ProductSwipePhase =
+    | 'entering'
+    | 'idle'
+    | 'dragging-x'
+    | 'dragging-y'
+    | 'exiting-right'
+    | 'exiting-down';
+  const productTouchRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    locked: 'none' | 'horizontal' | 'vertical' | 'scroll';
+    scrollTop: number;
+  } | null>(null);
+  const productTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [productDragX, setProductDragX] = useState(0);
+  const [productDragY, setProductDragY] = useState(0);
+  const [productSwipePhase, setProductSwipePhase] =
+    useState<ProductSwipePhase>('idle');
+
+  useEffect(() => {
+    return () => {
+      if (productTimerRef.current) clearTimeout(productTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setProductDragX(0);
+    setProductDragY(0);
+    productTouchRef.current = null;
+    if (!customizingProduct) {
+      setProductSwipePhase('idle');
+      return;
+    }
+    let raf2: number | null = null;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setProductSwipePhase('idle');
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2 !== null) cancelAnimationFrame(raf2);
+    };
+  }, [customizingProduct]);
   const [selectedEgg, setSelectedEgg] = useState<EggChoice | null>(null);
   const [selectedRice, setSelectedRice] = useState<RiceChoice | null>(null);
   const [selectedExtraEgg, setSelectedExtraEgg] = useState<ExtraEggChoice | null>(null);
@@ -208,6 +254,14 @@ export default function StorefrontClient({
   const [upvotedIds, setUpvotedIds] = useState<Record<string, boolean>>({});
 
   const [isPending, startTransition] = useTransition();
+
+  const isAnyModalOpen =
+    showLanguageModal ||
+    Boolean(customizingProduct) ||
+    checkoutStep !== null ||
+    isWishlistOpen ||
+    isLoginOpen;
+  useLockBodyScroll(isAnyModalOpen);
 
   const t = STOREFRONT_COPY[language];
 
@@ -353,7 +407,172 @@ export default function StorefrontClient({
     });
   }
 
+  function closeProductModalAnimated(direction: 'right' | 'down' = 'down') {
+    if (
+      productSwipePhase === 'exiting-right' ||
+      productSwipePhase === 'exiting-down'
+    ) {
+      return;
+    }
+    setProductSwipePhase(
+      direction === 'right' ? 'exiting-right' : 'exiting-down'
+    );
+    if (productTimerRef.current) clearTimeout(productTimerRef.current);
+    productTimerRef.current = setTimeout(() => {
+      setCustomizingProduct(null);
+      setProductDragX(0);
+      setProductDragY(0);
+      setProductSwipePhase('idle');
+    }, 220);
+  }
+
+  function handleProductTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (
+      e.touches.length !== 1 ||
+      productSwipePhase === 'exiting-right' ||
+      productSwipePhase === 'exiting-down'
+    ) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('input, textarea, select')) return;
+    const scrollEl = e.currentTarget.querySelector(
+      '[data-product-scroll]'
+    ) as HTMLElement | null;
+    const touch = e.touches[0];
+    productTouchRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      locked: 'none',
+      scrollTop: scrollEl ? scrollEl.scrollTop : 0,
+    };
+  }
+
+  function handleProductTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    const start = productTouchRef.current;
+    if (!start || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    if (start.locked === 'none') {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        start.locked = 'horizontal';
+        setProductSwipePhase('dragging-x');
+      } else if (
+        dy > 0 &&
+        Math.abs(dy) >= Math.abs(dx) &&
+        start.scrollTop <= 2
+      ) {
+        start.locked = 'vertical';
+        setProductSwipePhase('dragging-y');
+      } else {
+        start.locked = 'scroll';
+        return;
+      }
+    }
+
+    if (start.locked === 'horizontal') {
+      setProductDragX(Math.max(0, Math.min(240, dx)));
+    } else if (start.locked === 'vertical') {
+      setProductDragY(Math.max(0, Math.min(280, dy)));
+    }
+  }
+
+  function handleProductTouchEnd() {
+    const start = productTouchRef.current;
+    if (!start) return;
+
+    const elapsed = Math.max(1, Date.now() - start.time);
+
+    if (start.locked === 'vertical') {
+      const velocity = productDragY / elapsed;
+      if (productDragY >= 70 || (productDragY >= 32 && velocity >= 0.45)) {
+        closeProductModalAnimated('down');
+        productTouchRef.current = null;
+        return;
+      }
+    } else if (start.locked === 'horizontal') {
+      const velocity = productDragX / elapsed;
+      if (productDragX >= 58 || (productDragX >= 28 && velocity >= 0.45)) {
+        closeProductModalAnimated('right');
+        productTouchRef.current = null;
+        return;
+      }
+    }
+
+    productTouchRef.current = null;
+    setProductDragX(0);
+    setProductDragY(0);
+    setProductSwipePhase('idle');
+  }
+
+  function handleProductTouchCancel() {
+    productTouchRef.current = null;
+    setProductDragX(0);
+    setProductDragY(0);
+    setProductSwipePhase('idle');
+  }
+
+  const productModalStyle: React.CSSProperties = (() => {
+    if (productSwipePhase === 'entering') {
+      return {
+        transform: 'translate3d(0, 100%, 0)',
+        transition: 'none',
+        willChange: 'transform',
+      };
+    }
+
+    if (productSwipePhase === 'dragging-x') {
+      const progress = Math.min(1, productDragX / 140);
+      const rotateDeg = Math.min(14, productDragX * 0.05);
+      const liftY = -Math.min(10, productDragX * 0.04);
+      return {
+        transform: `translate3d(${productDragX}px, ${liftY}px, 0) rotate(${rotateDeg}deg)`,
+        opacity: Math.max(0.72, 1 - progress * 0.25),
+        transformOrigin: '50% 85%',
+        transition: 'none',
+        willChange: 'transform, opacity',
+      };
+    }
+
+    if (productSwipePhase === 'dragging-y') {
+      return {
+        transform: `translate3d(0, ${productDragY * 0.85}px, 0)`,
+        transition: 'none',
+        willChange: 'transform',
+      };
+    }
+
+    if (productSwipePhase === 'exiting-right') {
+      return {
+        transform: 'translate3d(115%, -16px, 0) rotate(14deg)',
+        opacity: 0,
+        transformOrigin: '50% 85%',
+        transition:
+          'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out',
+        willChange: 'transform, opacity',
+      };
+    }
+
+    if (productSwipePhase === 'exiting-down') {
+      return {
+        transform: 'translate3d(0, 105%, 0)',
+        transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+        willChange: 'transform',
+      };
+    }
+
+    return {
+      transition:
+        'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out',
+    };
+  })();
+
   function openProductModal(product: Product) {
+    setProductSwipePhase('entering');
     setCustomizingProduct(product);
     setModalView('details');
     setSelectedEgg(null);
@@ -1307,17 +1526,33 @@ export default function StorefrontClient({
           <div
             role="dialog"
             aria-modal="true"
-            onClick={() => setCustomizingProduct(null)}
-            className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => closeProductModalAnimated('down')}
+            className={`fixed inset-0 bg-black/55 z-50 transition-opacity duration-200 ${
+              productSwipePhase === 'entering' ||
+              productSwipePhase === 'exiting-down' ||
+              productSwipePhase === 'exiting-right'
+                ? 'opacity-0'
+                : 'opacity-100'
+            }`}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
-            >
+            {/* Full-width / full-height transparent wrapper */}
+            <div className="w-full h-full flex items-end sm:items-center justify-center p-0 sm:p-4 bg-transparent">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={handleProductTouchStart}
+                onTouchMove={handleProductTouchMove}
+                onTouchEnd={handleProductTouchEnd}
+                onTouchCancel={handleProductTouchCancel}
+                style={productModalStyle}
+                className="bg-white w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+              >
               {modalView === 'details' ? (
                 <>
                   {/* Scrollable Hero + Content */}
-                  <div className="overflow-y-auto flex-1">
+                  <div
+                    data-product-scroll
+                    className="overflow-y-auto flex-1"
+                  >
                     {/* Full-Bleed Hero Image Banner */}
                     <div className="relative w-full h-56 sm:h-64 bg-[#FAF8F5] flex items-center justify-center overflow-hidden">
                       {heroImageUrl ? (
@@ -1344,7 +1579,7 @@ export default function StorefrontClient({
                       <div className="absolute top-3.5 right-3.5 flex flex-col gap-2">
                         <button
                           type="button"
-                          onClick={() => setCustomizingProduct(null)}
+                          onClick={() => closeProductModalAnimated('down')}
                           aria-label="Close"
                           className="w-9 h-9 rounded-full bg-white/85 hover:bg-white backdrop-blur-sm text-[#3B2A20] shadow-md flex items-center justify-center cursor-pointer transition"
                         >
@@ -1667,7 +1902,7 @@ export default function StorefrontClient({
                   </div>
 
                   {/* Sticky Bottom Action Bar */}
-                  <div className="shrink-0 bg-white border-t border-[#F0EAE2] px-5 py-3.5">
+                  <div className="shrink-0 bg-white border-t border-[#F0EAE2] px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5">
                     {customizingProduct.is_coming_soon ? (
                       <button
                         type="button"
@@ -1727,7 +1962,10 @@ export default function StorefrontClient({
                 </>
               ) : (
                 /* Built-In Neighbor Reviews View */
-                <div className="p-5 space-y-4 overflow-y-auto">
+                <div
+                  data-product-scroll
+                  className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 overflow-y-auto flex-1"
+                >
                   <div className="flex items-center justify-between gap-2 border-b border-[#F0EAE2] pb-3">
                     <button
                       type="button"
@@ -1739,7 +1977,7 @@ export default function StorefrontClient({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCustomizingProduct(null)}
+                      onClick={() => closeProductModalAnimated('down')}
                       aria-label="Close"
                       className="w-8 h-8 rounded-full bg-[#FAF8F5] hover:bg-stone-100 border border-[#ECE7E1] text-[#5C3A21] flex items-center justify-center cursor-pointer"
                     >
@@ -1909,6 +2147,7 @@ export default function StorefrontClient({
                   </div>
                 </div>
               )}
+              </div>
             </div>
           </div>
         );
@@ -2932,8 +3171,16 @@ export default function StorefrontClient({
 
       {/* Sari-Sari Tindahan Neighbor Wishlist Modal */}
       {isWishlistOpen && (
-        <div className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] overflow-y-auto p-5 space-y-4 border border-amber-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setIsWishlistOpen(false)}
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] overflow-y-auto p-5 space-y-4 border border-amber-200"
+          >
             <div className="flex items-center justify-between border-b border-amber-200/70 pb-3">
               <div>
                 <h2 className="font-black text-lg text-[#2D180A]">

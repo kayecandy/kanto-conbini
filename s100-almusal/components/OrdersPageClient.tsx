@@ -29,6 +29,7 @@ import { updateMyOrderPaymentAction } from '@/app/actions/store';
 import { CustomerLoginForm, OtpVerifyBox } from '@/components/CustomerModals';
 import { FloatingInput } from '@/components/FloatingField';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
+import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
 
 interface OrdersPageClientProps {
   initialProfile: CustomerProfile | null;
@@ -92,6 +93,8 @@ export default function OrdersPageClient({
   const t = STOREFRONT_COPY[language];
   const selectedOrder =
     orders.find((o) => o.id === selectedOrderId) ?? null;
+
+  useLockBodyScroll(Boolean(selectedOrder));
 
   function closeOrderModal() {
     setSelectedOrderId(null);
