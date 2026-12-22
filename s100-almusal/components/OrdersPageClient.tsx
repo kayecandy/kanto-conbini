@@ -10,9 +10,11 @@ import {
   Copy,
   LogOut,
   MessageCircle,
+  ReceiptText,
   RefreshCw,
   ShieldCheck,
   Sun,
+  X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { CustomerProfile, OrderRecord, OrderStatus } from '@/lib/types';
@@ -25,6 +27,7 @@ import { formatOrderItemOptions } from '@/lib/options';
 import { logoutCustomerAction } from '@/app/actions/auth';
 import { updateMyOrderPaymentAction } from '@/app/actions/store';
 import { CustomerLoginForm, OtpVerifyBox } from '@/components/CustomerModals';
+import { FloatingInput } from '@/components/FloatingField';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
 
 interface OrdersPageClientProps {
@@ -33,6 +36,7 @@ interface OrdersPageClientProps {
   initialIsLoggedIn: boolean;
   initialIsAdmin: boolean;
   initialUserId: string | null;
+  initialSelectedOrderCode?: string | null;
   hasNetworkError: boolean;
   paymentConfig: {
     gcashNumber: string;
@@ -57,6 +61,7 @@ export default function OrdersPageClient({
   initialIsLoggedIn,
   initialIsAdmin,
   initialUserId,
+  initialSelectedOrderCode = null,
   hasNetworkError,
   paymentConfig,
 }: OrdersPageClientProps) {
@@ -65,6 +70,14 @@ export default function OrdersPageClient({
   const [isLoggedIn, setIsLoggedIn] = useState(initialIsLoggedIn);
   const [profile, setProfile] = useState<CustomerProfile | null>(initialProfile);
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => {
+    if (!initialSelectedOrderCode) return null;
+    const match = initialOrders.find(
+      (o) =>
+        o.order_code.toLowerCase() === initialSelectedOrderCode.toLowerCase()
+    );
+    return match?.id ?? null;
+  });
 
   // Payment update state per order
   const [refInputs, setRefInputs] = useState<Record<string, string>>({});
@@ -77,6 +90,15 @@ export default function OrdersPageClient({
   const [isPending, startTransition] = useTransition();
 
   const t = STOREFRONT_COPY[language];
+  const selectedOrder =
+    orders.find((o) => o.id === selectedOrderId) ?? null;
+
+  function closeOrderModal() {
+    setSelectedOrderId(null);
+    if (typeof window !== 'undefined' && window.location.search.includes('order=')) {
+      router.replace('/orders', { scroll: false });
+    }
+  }
 
   useEffect(() => {
     try {
@@ -376,7 +398,16 @@ export default function OrdersPageClient({
                   return (
                     <div
                       key={order.id}
-                      className="bg-white border border-amber-200 rounded-2xl p-5 space-y-3 shadow-xs"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedOrderId(order.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedOrderId(order.id);
+                        }
+                      }}
+                      className="bg-white border border-amber-200 hover:border-amber-400 hover:shadow-md rounded-2xl p-5 space-y-3 shadow-xs transition cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11]"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -393,7 +424,15 @@ export default function OrdersPageClient({
                             </span>
                           </div>
                           <p className="text-xs text-[#78533A] mt-1">
-                            {order.tower} • Unit {order.unit_number} •{' '}
+                            {order.dropoff_preference === 'lobby'
+                              ? `${order.tower} Lobby${
+                                  order.unit_number &&
+                                  order.unit_number !== 'Lobby Pickup'
+                                    ? ` • ${order.unit_number}`
+                                    : ''
+                                }`
+                              : `${order.tower} • Unit ${order.unit_number}`}{' '}
+                            •{' '}
                             {order.dropoff_preference === 'lobby'
                               ? t.slipDropoffLobby
                               : t.slipDropoffUnit}
@@ -450,7 +489,10 @@ export default function OrdersPageClient({
                       )}
 
                       {order.status === 'to_pay' && (
-                        <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 space-y-2.5 text-xs">
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 space-y-2.5 text-xs cursor-default"
+                        >
                           <div className="flex items-center gap-1.5 font-extrabold text-rose-950">
                             <Clock className="w-3.5 h-3.5" /> {t.attachRefTitle}
                           </div>
@@ -521,8 +563,10 @@ export default function OrdersPageClient({
                           </div>
 
                           <div className="flex gap-2">
-                            <input
+                            <FloatingInput
                               type="text"
+                              compact
+                              containerClassName="flex-1"
                               value={refInputs[order.id] || ''}
                               onChange={(e) =>
                                 setRefInputs((prev) => ({
@@ -530,12 +574,12 @@ export default function OrdersPageClient({
                                   [order.id]: e.target.value,
                                 }))
                               }
-                              placeholder={
+                              label={
                                 selectedMethod === 'gcash'
                                   ? t.gcashRefPlaceholder
                                   : t.bankRefPlaceholder
                               }
-                              className="flex-1 bg-white border border-amber-200 rounded-lg px-3 py-2 text-xs"
+                              className="rounded-lg"
                             />
                             <button
                               type="button"
@@ -563,15 +607,24 @@ export default function OrdersPageClient({
                         </div>
                       )}
 
-                      <div className="pt-1 border-t border-amber-100 flex items-center justify-end">
+                      <div className="pt-1 border-t border-amber-100 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78533A]">
+                          <ReceiptText className="w-3.5 h-3.5" />
+                          <span>
+                            {language === 'tl'
+                              ? 'Tingnan ang Detalye'
+                              : 'View Details'}
+                          </span>
+                        </span>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setChatTrigger({
                               orderCode: order.order_code,
                               nonce: Date.now(),
-                            })
-                          }
+                            });
+                          }}
                           className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#C84B11] hover:text-[#9A3412] cursor-pointer"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
@@ -586,6 +639,116 @@ export default function OrdersPageClient({
           </>
         )}
       </main>
+
+      {/* Order Confirmation / Detail Modal (shown after checkout redirect & when clicking any order) */}
+      {selectedOrder && (() => {
+        const isToPay = selectedOrder.status === 'to_pay';
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={closeOrderModal}
+            className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-amber-200/70 pb-3">
+                <div>
+                  <h2 className="font-black text-lg text-[#2D180A]">
+                    {isToPay ? t.checkoutToPayTitle : t.checkoutConfirmedTitle}
+                  </h2>
+                  <p className="text-xs text-[#1E5631] font-bold">
+                    {t.checkoutSubtitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeOrderModal}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 py-1">
+                {isToPay ? (
+                  <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-full bg-amber-500 text-white mx-auto flex items-center justify-center">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <span className="inline-block text-[11px] font-black uppercase tracking-wide bg-amber-200 text-[#3B1F0E] px-2.5 py-0.5 rounded-full">
+                      {t.orderToPayBadge}
+                    </span>
+                    <p className="text-2xl font-black text-[#2D180A]">
+                      {selectedOrder.order_code}
+                    </p>
+                    <p className="text-xs text-[#4A2B16] leading-relaxed font-medium">
+                      {t.orderToPayReminder}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-4 text-center space-y-1.5">
+                    <div className="w-10 h-10 rounded-full bg-[#1E5631] text-white mx-auto flex items-center justify-center">
+                      <Check className="w-5 h-5" />
+                    </div>
+                    <span
+                      className={`inline-block text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                        STATUS_BADGE_STYLES[selectedOrder.status]
+                      }`}
+                    >
+                      {t.statusLabels[selectedOrder.status]}
+                    </span>
+                    <p className="text-2xl font-black text-[#2D180A]">
+                      {selectedOrder.order_code}
+                    </p>
+                    <p className="text-xs text-[#4A2B16]">
+                      {t.orderEtaPrefix} <strong>{t.orderEtaTime}</strong>
+                      {t.orderEtaSuffix}
+                    </p>
+                  </div>
+                )}
+
+                {profile && !profile.phone_verified && (
+                  <OtpVerifyBox
+                    language={language}
+                    onVerified={() => {
+                      setProfile((prev) =>
+                        prev ? { ...prev, phone_verified: true } : prev
+                      );
+                      router.refresh();
+                    }}
+                  />
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = selectedOrder.order_code;
+                      closeOrderModal();
+                      setChatTrigger({ orderCode: code, nonce: Date.now() });
+                    }}
+                    className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-extrabold py-3 rounded-2xl text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{t.messageKitchenLink}</span>
+                  </button>
+                  <Link
+                    href="/"
+                    onClick={closeOrderModal}
+                    className="w-full bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 font-extrabold py-3 rounded-2xl text-sm text-center"
+                  >
+                    {t.backToMenu}
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <LiveChatWidget language={language} openTrigger={chatTrigger} />
     </div>

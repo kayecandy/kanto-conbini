@@ -18,6 +18,7 @@ import {
   updateProductModalImageAction,
 } from '@/app/actions/store';
 import { formatOrderItemOptions } from '@/lib/options';
+import { FloatingInput } from '@/components/FloatingField';
 
 interface AdminDashboardClientProps {
   initialOrders: OrderRecord[];
@@ -394,21 +395,20 @@ export default function AdminDashboardClient({
                 + Magdagdag ng Almusal o Sari-Sari Paninda
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                <input
+                <FloatingInput
                   type="text"
                   required
+                  containerClassName="sm:col-span-2"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Pangalan (hal. Daing na Bangus, SkyFlakes)"
-                  className="sm:col-span-2 border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                  label="Pangalan (hal. Daing na Bangus, SkyFlakes)"
                 />
-                <input
+                <FloatingInput
                   type="number"
                   required
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="Presyo (₱)"
-                  className="border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                  label="Presyo (₱)"
                 />
                 <select
                   value={category}
@@ -423,19 +423,18 @@ export default function AdminDashboardClient({
                 </select>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center">
-                <input
+                <FloatingInput
                   type="text"
+                  containerClassName="sm:col-span-2"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Maikling paglalarawan"
-                  className="sm:col-span-2 border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                  label="Maikling paglalarawan"
                 />
-                <input
+                <FloatingInput
                   type="text"
                   value={emoji}
                   onChange={(e) => setEmoji(e.target.value)}
-                  placeholder="Emoji (hal. 🍳)"
-                  className="border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                  label="Emoji (hal. 🍳)"
                 />
                 <label className="flex items-center gap-2 text-xs font-bold text-[#5C3A21]">
                   <input

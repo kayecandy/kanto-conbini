@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Sun } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/env';
+import { FloatingInput } from '@/components/FloatingField';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -58,21 +59,19 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleLogin} className="space-y-3">
-          <input
+          <FloatingInput
             type="email"
             required={isConfigured}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="Owner Email"
-            className="w-full border border-amber-200 rounded-xl px-3.5 py-2.5 text-sm"
+            label="Owner Email"
           />
-          <input
+          <FloatingInput
             type="password"
             required={isConfigured}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            className="w-full border border-amber-200 rounded-xl px-3.5 py-2.5 text-sm"
+            label="Password"
           />
           {error && (
             <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">

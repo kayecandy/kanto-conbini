@@ -431,12 +431,15 @@ Deno.serve(async (req) => {
     }
 
     const isResend = Boolean(payload.is_resend);
+    const locationLine = profile.unit_number
+      ? `📍 Sunshine 100 • ${profile.tower} - Unit ${profile.unit_number}`
+      : '📍 Sunshine 100 (Address to be confirmed at checkout)';
     const infoMessage = [
       isResend
         ? '🔁 OTP RESEND REQUEST — Sinag S100'
         : '🆕 NEW CUSTOMER SIGNUP — Sinag S100',
       `👤 ${profile.full_name} (@${profile.username})`,
-      `📍 Sunshine 100 • ${profile.tower} - Unit ${profile.unit_number}`,
+      locationLine,
       `📱 Mobile: ${profile.contact_number}`,
       `🔐 OTP: ${otpCode} (valid 24h)`,
       `👇 Copy & text the next message to ${profile.contact_number}:`,
@@ -553,9 +556,18 @@ Deno.serve(async (req) => {
         ? `⏳ NEW ORDER (TO PAY) #${order.order_code}`
         : `🍳 NEW ALMUSAL ORDER #${order.order_code}`;
 
+    const orderLocationLine =
+      order.dropoff_preference === 'lobby'
+        ? `📍 Sunshine 100 • ${order.tower} Lobby${
+            order.unit_number && order.unit_number !== 'Lobby Pickup'
+              ? ` (${order.unit_number})`
+              : ''
+          }`
+        : `📍 Sunshine 100 • ${order.tower} - Unit ${order.unit_number}`;
+
     const message = [
       header,
-      `📍 Sunshine 100 • ${order.tower} - Unit ${order.unit_number}`,
+      orderLocationLine,
       `👤 ${order.customer_name} • 📱 ${order.contact_number}`,
       `🚪 ${dropoffLabel}`,
       `------------------`,

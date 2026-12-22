@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useTransition, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   MapPin,
   Clock,
@@ -66,10 +67,13 @@ import {
   submitWishlistItemAction,
   upvoteWishlistItemAction,
 } from '@/app/actions/store';
+import { signUpCustomerAction } from '@/app/actions/auth';
 import {
+  CustomerLoginForm,
   CustomerLoginModal,
   OtpVerifyBox,
 } from '@/components/CustomerModals';
+import { FloatingInput, FloatingTextarea } from '@/components/FloatingField';
 import LiveChatWidget from '@/components/LiveChatWidget';
 
 interface StorefrontClientProps {
@@ -115,6 +119,7 @@ export default function StorefrontClient({
   hasNetworkError = false,
   paymentConfig,
 }: StorefrontClientProps) {
+  const router = useRouter();
   const [language, setLanguage] = useState<Language>('tl');
   const [showLanguageModal, setShowLanguageModal] = useState(false);
 
@@ -125,15 +130,21 @@ export default function StorefrontClient({
   const [myOrders, setMyOrders] = useState<OrderRecord[]>(initialOrders);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
-  // Inline Checkout Auth State (when not logged in)
-  const [checkoutAuthMode, setCheckoutAuthMode] = useState<'signup' | 'login'>('signup');
-  const [checkoutUsername, setCheckoutUsername] = useState('');
-  const [checkoutPassword, setCheckoutPassword] = useState('');
+  // Separated Checkout Flow State
+  const [checkoutStep, setCheckoutStep] = useState<
+    null | 'cart' | 'auth' | 'address' | 'payment' | 'confirmed'
+  >(null);
+  const [authStepTab, setAuthStepTab] = useState<'login' | 'signup'>('login');
+  const [signupName, setSignupName] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
+  const [signupUsername, setSignupUsername] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [authStepError, setAuthStepError] = useState<string | null>(null);
+  const [addressStepError, setAddressStepError] = useState<string | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<'all' | ProductCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
 
   // Product Detail / Options & Reviews Modal State
@@ -165,6 +176,7 @@ export default function StorefrontClient({
   const [unitNumber, setUnitNumber] = useState(initialProfile?.unit_number || '');
   const [contactNumber, setContactNumber] = useState(initialProfile?.contact_number || '');
   const [dropoff, setDropoff] = useState<DropoffPreference>('unit_door');
+  const [isResident, setIsResident] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [payLater, setPayLater] = useState(false);
   const [codChangeFor, setCodChangeFor] = useState<string>('');
@@ -429,17 +441,96 @@ export default function StorefrontClient({
     setTimeout(() => setCopiedField(null), 2000);
   }
 
+  function syncProfileFields(nextProfile: CustomerProfile | null) {
+    if (!nextProfile) return;
+    setCustomerName((prev) => nextProfile.full_name || prev);
+    setTower(nextProfile.tower || 'Tower 1');
+    setUnitNumber((prev) => nextProfile.unit_number || prev);
+    setContactNumber((prev) => nextProfile.contact_number || prev);
+  }
+
+  function handleProceedFromCart() {
+    if (cart.length === 0) return;
+    setOrderError(null);
+    setAuthStepError(null);
+    setAddressStepError(null);
+
+    if (!isSupabaseConnected) {
+      setCheckoutStep('address');
+      return;
+    }
+
+    if (!isLoggedIn || (profile && !profile.phone_verified)) {
+      setCheckoutStep('auth');
+      return;
+    }
+
+    setCheckoutStep('address');
+  }
+
+  function handleCheckoutSignup(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthStepError(null);
+    startTransition(async () => {
+      const res = await signUpCustomerAction({
+        username: signupUsername,
+        password: signupPassword,
+        full_name: signupName,
+        contact_number: signupPhone,
+      });
+      if (!res.success) {
+        setAuthStepError(res.error || 'Could not create account.');
+        return;
+      }
+      setIsLoggedIn(true);
+      setProfile(res.profile ?? null);
+      setMyOrders(res.orders ?? []);
+      setCustomerName(signupName.trim());
+      setContactNumber(signupPhone.trim());
+      setSignupPassword('');
+      // Stay on 'auth' step so user completes Mobile OTP verification before Address
+      if (res.profile?.phone_verified) {
+        setCheckoutStep('address');
+      }
+    });
+  }
+
+  function handleConfirmAddress(e: React.FormEvent) {
+    e.preventDefault();
+    setAddressStepError(null);
+    if (!customerName.trim() || !contactNumber.trim()) {
+      setAddressStepError('Please enter your name and mobile number.');
+      return;
+    }
+    if (dropoff === 'unit_door' && !unitNumber.trim()) {
+      setAddressStepError('Please enter your unit number for door delivery.');
+      return;
+    }
+    if (dropoff === 'lobby' && !isResident) {
+      setTower('Tower 3');
+    }
+    setCheckoutStep('payment');
+  }
+
   function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     setOrderError(null);
 
     const isToPayOrder = paymentMethod !== 'cod' && payLater;
+    const effectiveTower: SunshineTower =
+      dropoff === 'lobby' && !isResident ? 'Tower 3' : tower;
+    const effectiveUnitNumber =
+      dropoff === 'lobby'
+        ? isResident
+          ? unitNumber.trim() || 'Lobby Pickup'
+          : 'Non-Resident (Tower 3 Lobby)'
+        : unitNumber.trim();
 
     startTransition(async () => {
       const res = await placeOrderAction({
         customer_name: customerName,
-        tower,
-        unit_number: unitNumber,
+        tower: effectiveTower,
+        unit_number: effectiveUnitNumber,
         contact_number: contactNumber,
         dropoff_preference: dropoff,
         payment_method: paymentMethod,
@@ -447,15 +538,6 @@ export default function StorefrontClient({
         cod_change_for: codChangeFor ? Number(codChangeFor) : null,
         payment_reference: isToPayOrder ? null : paymentReference || null,
         notes: notes || null,
-        ...(!isLoggedIn
-          ? {
-              auth: {
-                mode: checkoutAuthMode,
-                username: checkoutUsername,
-                password: checkoutPassword,
-              },
-            }
-          : {}),
         items: cart.map((c) => ({
           product_id: c.product.id,
           product_name: c.product.name,
@@ -486,10 +568,21 @@ export default function StorefrontClient({
           ? `GCash (${isToPayOrder ? t.slipPayLater : `Ref: ${paymentReference || t.slipSendingScreenshot}`})`
           : `Bank Transfer (${isToPayOrder ? t.slipPayLater : `Ref: ${paymentReference || t.slipSendingScreenshot}`})`;
 
+      const slipLocation =
+        dropoff === 'lobby'
+          ? `📍 Sunshine 100 • ${effectiveTower} Lobby${
+              !isResident
+                ? ' (Non-Resident)'
+                : unitNumber.trim()
+                ? ` (Unit ${unitNumber.trim()})`
+                : ''
+            }`
+          : `📍 Sunshine 100 • ${effectiveTower} - Unit ${effectiveUnitNumber}`;
+
       const summaryText = [
         t.slipHeader(res.orderCode),
         isToPayOrder ? t.slipStatusToPay : null,
-        `📍 Sunshine 100 • ${tower} - Unit ${unitNumber}`,
+        slipLocation,
         `👤 ${customerName} (${contactNumber})`,
         `${t.slipDropoffLabel} ${dropoff === 'lobby' ? t.slipDropoffLobby : t.slipDropoffUnit}`,
         `------------------`,
@@ -503,20 +596,24 @@ export default function StorefrontClient({
         .filter(Boolean)
         .join('\n');
 
+      setCart([]);
+      setPayLater(false);
+      if (!res.demoMode) {
+        setIsLoggedIn(true);
+        if (res.profile) setProfile(res.profile);
+        if (res.orders) setMyOrders(res.orders);
+        setCheckoutStep(null);
+        router.push(`/orders?order=${encodeURIComponent(res.orderCode)}`);
+        return;
+      }
+
       setConfirmedOrder({
         orderCode: res.orderCode,
         totalAmount: res.totalAmount || cartSubtotal,
         isToPay: isToPayOrder,
         summaryText,
       });
-      setCart([]);
-      setPayLater(false);
-      setCheckoutPassword('');
-      if (!res.demoMode) {
-        setIsLoggedIn(true);
-        if (res.profile) setProfile(res.profile);
-        if (res.orders) setMyOrders(res.orders);
-      }
+      setCheckoutStep('confirmed');
     });
   }
 
@@ -715,16 +812,14 @@ export default function StorefrontClient({
 
         {/* Search & Pinoy Category Tabs */}
         <section className="space-y-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#9C7254] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full bg-white border border-amber-200 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-[#2D180A] placeholder:text-[#A68267] focus:outline-none focus:ring-2 focus:ring-[#C84B11]"
-            />
-          </div>
+          <FloatingInput
+            type="text"
+            leadingIcon={<Search className="w-4 h-4" />}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            label={t.searchPlaceholder}
+            className="rounded-2xl"
+          />
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {CATEGORY_META.map((cat) => {
@@ -977,7 +1072,7 @@ export default function StorefrontClient({
               type="button"
               onClick={() => {
                 setConfirmedOrder(null);
-                setIsCheckoutOpen(true);
+                setCheckoutStep('cart');
               }}
               className="w-full bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] rounded-2xl px-5 py-3.5 shadow-xl border border-amber-700/40 flex items-center justify-between cursor-pointer"
             >
@@ -1598,13 +1693,13 @@ export default function StorefrontClient({
                         </div>
                       </div>
 
-                      <textarea
+                      <FloatingTextarea
                         rows={2}
                         maxLength={1000}
+                        borderTone="stone"
                         value={reviewComment}
                         onChange={(e) => setReviewComment(e.target.value)}
-                        placeholder={t.reviewCommentPlaceholder}
-                        className="w-full rounded-xl bg-white border border-[#ECE7E1] px-3 py-2 text-xs text-[#1E140E] focus:outline-none focus:border-[#E09B5A]"
+                        label={t.reviewCommentPlaceholder}
                       />
 
                       {reviewsError && (
@@ -1710,137 +1805,49 @@ export default function StorefrontClient({
         );
       })()}
 
-      {/* Sunshine 100 Condo Checkout Modal */}
-      {isCheckoutOpen && (
-        <div className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200">
-            <div className="flex items-center justify-between border-b border-amber-200/70 pb-3">
-              <div>
-                <h2 className="font-black text-lg text-[#2D180A]">
-                  {confirmedOrder
-                    ? confirmedOrder.isToPay
-                      ? t.checkoutToPayTitle
-                      : t.checkoutConfirmedTitle
-                    : t.checkoutTitle}
-                </h2>
-                <p className="text-xs text-[#1E5631] font-bold">
-                  {t.checkoutSubtitle}
-                </p>
+      {/* Step 1: Cart Summary Modal (items only + Checkout CTA) */}
+      {checkoutStep === 'cart' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCheckoutStep(null)}
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col overflow-hidden border border-amber-200 shadow-2xl"
+          >
+            <div className="px-5 py-4 flex items-center justify-between border-b border-amber-200/70 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#F59E0B]/20 text-[#9A3412] flex items-center justify-center">
+                  <ShoppingBag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-black text-base text-[#2D180A]">
+                    {t.cartModalTitle}
+                  </h2>
+                  <p className="text-[11px] text-[#78533A]">
+                    {cartCount} {cartCount === 1 ? 'item' : 'items'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsCheckoutOpen(false)}
+                onClick={() => setCheckoutStep(null)}
+                aria-label="Close"
                 className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {confirmedOrder ? (
-              <div className="space-y-4 py-2">
-                {confirmedOrder.isToPay ? (
-                  <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-center space-y-2">
-                    <div className="w-10 h-10 rounded-full bg-amber-500 text-white mx-auto flex items-center justify-center">
-                      <Clock className="w-5 h-5" />
-                    </div>
-                    <span className="inline-block text-[11px] font-black uppercase tracking-wide bg-amber-200 text-[#3B1F0E] px-2.5 py-0.5 rounded-full">
-                      {t.orderToPayBadge}
-                    </span>
-                    <p className="text-2xl font-black text-[#2D180A]">
-                      {confirmedOrder.orderCode}
-                    </p>
-                    <p className="text-xs text-[#4A2B16] leading-relaxed font-medium">
-                      {t.orderToPayReminder}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-4 text-center space-y-1">
-                    <div className="w-10 h-10 rounded-full bg-[#1E5631] text-white mx-auto flex items-center justify-center">
-                      <Check className="w-5 h-5" />
-                    </div>
-                    <p className="text-xs font-bold text-[#1E5631] uppercase">
-                      {t.orderCodeLabel}
-                    </p>
-                    <p className="text-2xl font-black text-[#2D180A]">
-                      {confirmedOrder.orderCode}
-                    </p>
-                    <p className="text-xs text-[#4A2B16]">
-                      {t.orderEtaPrefix} <strong>{t.orderEtaTime}</strong>
-                      {t.orderEtaSuffix}
-                    </p>
-                  </div>
-                )}
-
-                {profile && !profile.phone_verified && (
-                  <OtpVerifyBox
-                    language={language}
-                    onVerified={() =>
-                      setProfile((prev) =>
-                        prev ? { ...prev, phone_verified: true } : prev
-                      )
-                    }
-                  />
-                )}
-
-                <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-[#5C3A21]">
-                      {t.orderSlipTitle}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyText('slip', confirmedOrder.summaryText)
-                      }
-                      className="inline-flex items-center gap-1 text-xs font-extrabold text-[#C84B11] hover:text-[#9A3412] cursor-pointer"
-                    >
-                      {copiedField === 'slip' ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> {t.copied}
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" /> {t.copySlip}
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <pre className="text-xs text-[#2D180A] whitespace-pre-wrap font-mono bg-white p-3 rounded-xl border border-amber-200">
-                    {confirmedOrder.summaryText}
-                  </pre>
-                  <p className="text-[11px] text-[#78533A] mt-2">
-                    {t.viberLabel}{' '}
-                    <strong>{paymentConfig.viberNumber}</strong>
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Link
-                    href="/orders"
-                    onClick={() => {
-                      setConfirmedOrder(null);
-                      setIsCheckoutOpen(false);
-                    }}
-                    className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-extrabold py-3 rounded-2xl text-sm text-center"
-                  >
-                    {t.viewMyOrdersBtn}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmedOrder(null);
-                      setIsCheckoutOpen(false);
-                    }}
-                    className="w-full bg-[#3B1F0E] text-amber-50 font-extrabold py-3 rounded-2xl text-sm cursor-pointer"
-                  >
-                    {t.backToMenu}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handlePlaceOrder} className="space-y-4">
-                {/* Bayong Summary */}
-                <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-3.5 space-y-2.5">
+            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+              {cart.length === 0 ? (
+                <p className="text-sm text-[#78533A] text-center py-8">
+                  Your cart is empty.
+                </p>
+              ) : (
+                <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl divide-y divide-amber-200/60">
                   {cart.map((item) => {
                     const optionSummary = formatOrderItemOptions(
                       item.options,
@@ -1849,44 +1856,67 @@ export default function StorefrontClient({
                     return (
                       <div
                         key={item.key}
-                        className="flex items-start justify-between gap-2 text-sm"
+                        className="p-3.5 flex items-start justify-between gap-3 text-sm"
                       >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <span>{item.product.emoji}</span>
-                          <div className="min-w-0">
-                            <span className="font-semibold text-[#2D180A]">
-                              {item.quantity}x {item.product.name}
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {item.product.image_url ? (
+                            <img
+                              src={item.product.image_url}
+                              alt={item.product.name}
+                              className="w-10 h-10 rounded-xl object-contain bg-white border border-amber-200/80 shrink-0 p-0.5"
+                            />
+                          ) : (
+                            <span className="w-10 h-10 rounded-xl bg-white border border-amber-200/80 flex items-center justify-center text-lg shrink-0">
+                              {item.product.emoji}
                             </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#2D180A] leading-snug">
+                              {item.product.name}
+                            </p>
                             {optionSummary && (
-                              <p className="text-[11px] text-[#78533A]">
+                              <p className="text-[11px] text-[#78533A] mt-0.5 leading-snug">
                                 {optionSummary}
                               </p>
                             )}
+                            <p className="text-xs font-extrabold text-[#C84B11] mt-1">
+                              ₱{item.unitPrice * item.quantity}
+                            </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="font-extrabold text-[#2D180A]">
-                            ₱{item.unitPrice * item.quantity}
-                          </span>
+
+                        <div className="inline-flex items-center gap-2 bg-white border border-amber-200 rounded-xl px-2 py-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => updateQuantityByKey(item.key, -1)}
-                            className="text-xs text-[#9C7254] hover:text-red-600 px-1 font-bold cursor-pointer"
+                            aria-label="Decrease quantity"
+                            className="p-0.5 text-[#78533A] hover:text-red-600 cursor-pointer"
                           >
-                            −
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
+                          <span className="text-xs font-black min-w-4 text-center text-[#2D180A]">
+                            {item.quantity}
+                          </span>
                           <button
                             type="button"
                             onClick={() => updateQuantityByKey(item.key, 1)}
-                            className="text-xs text-[#9C7254] hover:text-[#1E5631] px-1 font-bold cursor-pointer"
+                            aria-label="Increase quantity"
+                            className="p-0.5 text-[#78533A] hover:text-[#1E5631] cursor-pointer"
                           >
-                            +
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
                     );
                   })}
-                  <div className="border-t border-amber-200 pt-2 flex items-center justify-between text-xs text-[#1E5631] font-bold">
+                </div>
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="px-5 py-4 border-t border-amber-200/70 bg-white space-y-3 shrink-0">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-[#1E5631] font-bold">
                     <span>{t.unitDeliveryLabel}</span>
                     <span>{t.freeLabel}</span>
                   </div>
@@ -1896,65 +1926,319 @@ export default function StorefrontClient({
                   </div>
                 </div>
 
-                {/* First-Time Checkout Account Prompt (when not logged in) */}
-                {!isLoggedIn && isSupabaseConnected && (
-                  <div className="bg-amber-50/70 border border-amber-300/80 rounded-2xl p-3.5 space-y-2.5">
-                    <label className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21] block">
-                      {t.accountSectionLabel}
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setCheckoutAuthMode('signup')}
-                        className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold border cursor-pointer ${
-                          checkoutAuthMode === 'signup'
-                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                            : 'bg-white text-[#5C3A21] border-amber-200'
-                        }`}
-                      >
-                        {t.createAccountTab}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCheckoutAuthMode('login')}
-                        className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold border cursor-pointer ${
-                          checkoutAuthMode === 'login'
-                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                            : 'bg-white text-[#5C3A21] border-amber-200'
-                        }`}
-                      >
-                        {t.returningLoginTab}
-                      </button>
+                <button
+                  type="button"
+                  onClick={handleProceedFromCart}
+                  className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>{t.cartCheckoutBtn(cartSubtotal)}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Account Login / Sign Up + Mobile OTP Verification Modal */}
+      {checkoutStep === 'auth' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCheckoutStep(null)}
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200 shadow-2xl"
+          >
+            {/* Header + Step Indicator */}
+            <div className="space-y-3 border-b border-amber-200/70 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep('cart')}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5C3A21] hover:text-[#2D180A] px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> {t.backBtn}
+                </button>
+                <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-[#9C7254]">
+                  <span className="px-2 py-0.5 rounded-full bg-[#C84B11] text-white">
+                    1. {t.stepAccountLabel}
+                  </span>
+                  <span>→</span>
+                  <span>2. {t.stepAddressLabel}</span>
+                  <span>→</span>
+                  <span>3. {t.stepPaymentLabel}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div>
+                <h2 className="font-black text-lg text-[#2D180A]">
+                  {t.authStepTitle}
+                </h2>
+                <p className="text-xs text-[#78533A]">{t.authStepSubtitle}</p>
+              </div>
+            </div>
+
+            {isLoggedIn && profile && !profile.phone_verified ? (
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-[#5C3A21]">
+                  {t.verifyToContinueHint(profile.contact_number || 'your number')}
+                </p>
+                <OtpVerifyBox
+                  language={language}
+                  onVerified={() => {
+                    setProfile((prev) =>
+                      prev ? { ...prev, phone_verified: true } : prev
+                    );
+                    setCheckoutStep('address');
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-1.5 bg-amber-100/70 border border-amber-200 rounded-2xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthStepTab('login');
+                      setAuthStepError(null);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                      authStepTab === 'login'
+                        ? 'bg-white text-[#2D180A] shadow-xs'
+                        : 'text-[#5C3A21] hover:text-[#2D180A]'
+                    }`}
+                  >
+                    {t.authLoginTab}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthStepTab('signup');
+                      setAuthStepError(null);
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                      authStepTab === 'signup'
+                        ? 'bg-white text-[#2D180A] shadow-xs'
+                        : 'text-[#5C3A21] hover:text-[#2D180A]'
+                    }`}
+                  >
+                    {t.authSignupTab}
+                  </button>
+                </div>
+
+                {authStepTab === 'login' ? (
+                  <CustomerLoginForm
+                    language={language}
+                    onLoggedIn={(nextProfile, nextOrders) => {
+                      setIsLoggedIn(true);
+                      setProfile(nextProfile);
+                      setMyOrders(nextOrders);
+                      syncProfileFields(nextProfile);
+                      if (!nextProfile || nextProfile.phone_verified) {
+                        setCheckoutStep('address');
+                      }
+                    }}
+                  />
+                ) : (
+                  <form onSubmit={handleCheckoutSignup} className="space-y-3">
+                    <p className="text-xs text-[#78533A] leading-relaxed">
+                      {t.accountSignupHint}
+                    </p>
+                    <FloatingInput
+                      type="text"
+                      required
+                      value={signupName}
+                      onChange={(e) => setSignupName(e.target.value)}
+                      label={t.namePlaceholder}
+                    />
+                    <div className="space-y-1">
+                      <FloatingInput
+                        type="tel"
+                        required
+                        value={signupPhone}
+                        onChange={(e) => setSignupPhone(e.target.value)}
+                        label={t.contactPlaceholder}
+                      />
+                      <p className="text-[11px] text-[#78533A] px-1">
+                        {t.contactCallNote}
+                      </p>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input
+                      <FloatingInput
                         type="text"
                         required
-                        value={checkoutUsername}
-                        onChange={(e) => setCheckoutUsername(e.target.value)}
-                        placeholder={t.usernamePlaceholder}
-                        className="bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                        value={signupUsername}
+                        onChange={(e) => setSignupUsername(e.target.value)}
+                        label={t.usernamePlaceholder}
                       />
-                      <input
+                      <FloatingInput
                         type="password"
                         required
                         minLength={6}
-                        value={checkoutPassword}
-                        onChange={(e) => setCheckoutPassword(e.target.value)}
-                        placeholder={t.passwordPlaceholder}
-                        className="bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                        value={signupPassword}
+                        onChange={(e) => setSignupPassword(e.target.value)}
+                        label={t.passwordPlaceholder}
                       />
                     </div>
-                    <p className="text-[11px] text-[#78533A] leading-snug">
-                      {checkoutAuthMode === 'signup'
-                        ? t.accountSignupHint
-                        : t.accountLoginHint}
-                    </p>
-                  </div>
-                )}
 
-                {/* Tower & Unit Selector */}
-                <div className="space-y-2.5">
+                    {authStepError && (
+                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                        {authStepError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isPending}
+                      className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3 rounded-2xl text-sm cursor-pointer"
+                    >
+                      {isPending
+                        ? t.creatingAccountBtn
+                        : t.createAccountSendOtpBtn}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Step 3: Address Confirmation Modal (Deliver to Door vs Pick Up at Lobby) */}
+      {checkoutStep === 'address' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCheckoutStep(null)}
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200 shadow-2xl"
+          >
+            {/* Header + Step Indicator */}
+            <div className="space-y-3 border-b border-amber-200/70 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep('cart')}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5C3A21] hover:text-[#2D180A] px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> {t.backBtn}
+                </button>
+                <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-[#9C7254]">
+                  <span className="text-[#1E5631]">
+                    ✓ {t.stepAccountLabel}
+                  </span>
+                  <span>→</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#C84B11] text-white">
+                    2. {t.stepAddressLabel}
+                  </span>
+                  <span>→</span>
+                  <span>3. {t.stepPaymentLabel}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div>
+                <h2 className="font-black text-lg text-[#2D180A]">
+                  {t.addressStepTitle}
+                </h2>
+                <p className="text-xs text-[#78533A]">
+                  {t.addressStepSubtitle}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmAddress} className="space-y-4">
+              {/* 2 Delivery/Pickup Option Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDropoff('unit_door');
+                    setAddressStepError(null);
+                  }}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition cursor-pointer space-y-1 ${
+                    dropoff === 'unit_door'
+                      ? 'bg-[#FFF7ED] border-[#C84B11] shadow-xs'
+                      : 'bg-white border-amber-200 hover:border-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-sm text-[#2D180A]">
+                      {t.dropoffUnit}
+                    </span>
+                    <span
+                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        dropoff === 'unit_door'
+                          ? 'border-[#C84B11]'
+                          : 'border-amber-300'
+                      }`}
+                    >
+                      {dropoff === 'unit_door' && (
+                        <span className="w-2 h-2 rounded-full bg-[#C84B11]" />
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#78533A] leading-snug">
+                    {t.dropoffUnitDesc}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDropoff('lobby');
+                    setAddressStepError(null);
+                  }}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition cursor-pointer space-y-1 ${
+                    dropoff === 'lobby'
+                      ? 'bg-[#FFF7ED] border-[#C84B11] shadow-xs'
+                      : 'bg-white border-amber-200 hover:border-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-sm text-[#2D180A]">
+                      {t.dropoffLobby}
+                    </span>
+                    <span
+                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        dropoff === 'lobby'
+                          ? 'border-[#C84B11]'
+                          : 'border-amber-300'
+                      }`}
+                    >
+                      {dropoff === 'lobby' && (
+                        <span className="w-2 h-2 rounded-full bg-[#C84B11]" />
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#78533A] leading-snug">
+                    {t.dropoffLobbyDesc}
+                  </p>
+                </button>
+              </div>
+
+              {/* Conditional Location Details */}
+              {dropoff === 'unit_door' ? (
+                <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 space-y-3">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
                     <Building2 className="w-3.5 h-3.5" /> {t.towerUnitLabel}
                   </label>
@@ -1965,10 +2249,10 @@ export default function StorefrontClient({
                           key={towerOption}
                           type="button"
                           onClick={() => setTower(towerOption)}
-                          className={`py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          className={`py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
                             tower === towerOption
                               ? 'bg-[#C84B11] text-white border-[#C84B11]'
-                              : 'bg-white text-[#5C3A21] border-amber-200'
+                              : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
                           }`}
                         >
                           {towerOption}
@@ -1976,286 +2260,544 @@ export default function StorefrontClient({
                       )
                     )}
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={unitNumber}
-                      onChange={(e) => setUnitNumber(e.target.value)}
-                      placeholder={t.unitPlaceholder}
-                      className="bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={t.namePlaceholder}
-                      className="bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <input
-                      type="tel"
-                      required
-                      value={contactNumber}
-                      onChange={(e) => setContactNumber(e.target.value)}
-                      placeholder={t.contactPlaceholder}
-                      className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-                    />
-                    <p className="text-[11px] text-[#78533A] px-1">
-                      {t.contactCallNote}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Drop-off Preference */}
-                <div className="space-y-2">
-                  <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
-                    <DoorOpen className="w-3.5 h-3.5" /> {t.dropoffLabel}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDropoff('unit_door')}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border text-left cursor-pointer ${
-                        dropoff === 'unit_door'
-                          ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                          : 'bg-white text-[#5C3A21] border-amber-200'
-                      }`}
-                    >
-                      {t.dropoffUnit}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDropoff('lobby')}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border text-left cursor-pointer ${
-                        dropoff === 'lobby'
-                          ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                          : 'bg-white text-[#5C3A21] border-amber-200'
-                      }`}
-                    >
-                      {t.dropoffLobby}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick Silog / Kusina Preferences */}
-                <div className="space-y-2">
-                  <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A]">
-                    {t.kitchenRequestLabel}
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {t.quickRequests.map((chip) => {
-                      const active = notes.includes(chip);
-                      return (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => toggleQuickNote(chip)}
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
-                            active
-                              ? 'bg-amber-200 text-[#2D180A] border-amber-400'
-                              : 'bg-white text-[#78533A] border-amber-200 hover:bg-amber-50'
-                          }`}
-                        >
-                          {active ? '✓ ' : '+ '}
-                          {chip}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
+                  <FloatingInput
                     type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={t.notesPlaceholder}
-                    className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2 text-xs"
+                    required
+                    value={unitNumber}
+                    onChange={(e) => setUnitNumber(e.target.value)}
+                    label={t.unitPlaceholder}
                   />
                 </div>
-
-                {/* Payment Channel Selector */}
-                <div className="space-y-2.5">
-                  <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
-                    <Wallet className="w-3.5 h-3.5" /> {t.paymentMethodLabel}
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: 'cod', label: '💵 COD' },
-                      { id: 'gcash', label: '📱 GCash' },
-                      { id: 'bank_transfer', label: '🏦 Bank' },
-                    ].map((pm) => (
+              ) : (
+                <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 space-y-3">
+                  <div className="space-y-2">
+                    <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] block">
+                      {t.lobbyWhoLabel}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        key={pm.id}
                         type="button"
-                        onClick={() => setPaymentMethod(pm.id as PaymentMethod)}
-                        className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
-                          paymentMethod === pm.id
-                            ? 'bg-[#1E5631] text-white border-[#1E5631]'
-                            : 'bg-white text-[#5C3A21] border-amber-200'
+                        onClick={() => setIsResident(true)}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          isResident
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
                         }`}
                       >
-                        {pm.label}
+                        {t.lobbyResidentTab}
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsResident(false);
+                          setTower('Tower 3');
+                        }}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          !isResident
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        {t.lobbyNonResidentTab}
+                      </button>
+                    </div>
                   </div>
 
-                  {paymentMethod === 'cod' && (
-                    <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 space-y-2">
-                      <p className="text-xs text-[#5C3A21] font-semibold">
-                        {t.codPrompt}
-                      </p>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {['', '500', '1000'].map((bill) => (
+                  {isResident ? (
+                    <div className="space-y-2.5 pt-1">
+                      <label className="text-xs font-bold text-[#5C3A21] flex items-center gap-1">
+                        <Building2 className="w-3.5 h-3.5" />{' '}
+                        {t.lobbyTowerSelectLabel}
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          ['Tower 1', 'Tower 2', 'Tower 3'] as SunshineTower[]
+                        ).map((towerOption) => (
                           <button
-                            key={bill || 'exact'}
+                            key={towerOption}
                             type="button"
-                            onClick={() => setCodChangeFor(bill)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                              codChangeFor === bill
-                                ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
-                                : 'bg-white text-[#5C3A21] border-amber-200'
+                            onClick={() => setTower(towerOption)}
+                            className={`py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                              tower === towerOption
+                                ? 'bg-[#C84B11] text-white border-[#C84B11]'
+                                : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
                             }`}
                           >
-                            {bill ? t.codBill(bill) : t.codExact}
+                            {towerOption}
                           </button>
                         ))}
                       </div>
-                      <p className="text-[11px] text-[#78533A]">
-                        {t.codTransferNote}
+                      <FloatingInput
+                        type="text"
+                        value={unitNumber}
+                        onChange={(e) => setUnitNumber(e.target.value)}
+                        label={t.lobbyUnitOptionalPlaceholder}
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-3.5 space-y-2">
+                      <p className="text-xs font-black text-[#1E5631]">
+                        👋 {t.nonResidentWelcomeTitle}
                       </p>
-                    </div>
-                  )}
-
-                  {paymentMethod === 'gcash' && (
-                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="font-extrabold text-sky-950">
-                            GCash: {paymentConfig.gcashNumber}
-                          </p>
-                          <p className="text-sky-800">{paymentConfig.gcashName}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyText('gcash', paymentConfig.gcashNumber)
-                          }
-                          className="bg-white border border-sky-200 px-2.5 py-1 rounded-lg font-bold text-sky-900 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {copiedField === 'gcash' ? (
-                            <>
-                              <Check className="w-3 h-3" /> {t.copied}
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" /> {t.copyNumber}
-                            </>
-                          )}
-                        </button>
+                      <p className="text-xs text-[#2D4F38] leading-relaxed">
+                        {t.nonResidentWelcomeBody}
+                      </p>
+                      <div className="inline-flex items-center gap-1.5 bg-white border border-[#B7DFC2] text-[#1E5631] text-[11px] font-extrabold px-3 py-1.5 rounded-xl">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.nonResidentLockedLocation}</span>
                       </div>
-                      {!payLater && (
-                        <input
-                          type="text"
-                          required
-                          value={paymentReference}
-                          onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder={t.gcashRefPlaceholder}
-                          className="w-full bg-white border border-sky-200 rounded-lg px-3 py-2 text-xs"
-                        />
-                      )}
-                      <label className="flex items-start gap-2 cursor-pointer pt-0.5">
-                        <input
-                          type="checkbox"
-                          checked={payLater}
-                          onChange={(e) => setPayLater(e.target.checked)}
-                          className="mt-0.5 rounded border-sky-300 accent-[#C84B11]"
-                        />
-                        <div>
-                          <span className="font-bold text-sky-950 block">
-                            {t.payLaterLabel}
-                          </span>
-                          <span className="text-[11px] text-sky-800/90">
-                            {t.payLaterHint}
-                          </span>
-                        </div>
-                      </label>
-                    </div>
-                  )}
-
-                  {paymentMethod === 'bank_transfer' && (
-                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-extrabold text-indigo-950">
-                          {paymentConfig.bankDetails}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyText('bank', paymentConfig.bankDetails)
-                          }
-                          className="shrink-0 bg-white border border-indigo-200 px-2.5 py-1 rounded-lg font-bold text-indigo-900 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {copiedField === 'bank' ? (
-                            <>
-                              <Check className="w-3 h-3" /> {t.copied}
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" /> {t.copy}
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      {!payLater && (
-                        <input
-                          type="text"
-                          required
-                          value={paymentReference}
-                          onChange={(e) => setPaymentReference(e.target.value)}
-                          placeholder={t.bankRefPlaceholder}
-                          className="w-full bg-white border border-indigo-200 rounded-lg px-3 py-2 text-xs"
-                        />
-                      )}
-                      <label className="flex items-start gap-2 cursor-pointer pt-0.5">
-                        <input
-                          type="checkbox"
-                          checked={payLater}
-                          onChange={(e) => setPayLater(e.target.checked)}
-                          className="mt-0.5 rounded border-indigo-300 accent-[#C84B11]"
-                        />
-                        <div>
-                          <span className="font-bold text-indigo-950 block">
-                            {t.payLaterLabel}
-                          </span>
-                          <span className="text-[11px] text-indigo-800/90">
-                            {t.payLaterHint}
-                          </span>
-                        </div>
-                      </label>
                     </div>
                   )}
                 </div>
+              )}
 
-                {orderError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
-                    {orderError}
-                  </p>
+              {/* Contact Info */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <FloatingInput
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    label={t.namePlaceholder}
+                  />
+                  <FloatingInput
+                    type="tel"
+                    required
+                    value={contactNumber}
+                    onChange={(e) => setContactNumber(e.target.value)}
+                    label={t.contactPlaceholder}
+                  />
+                </div>
+                <p className="text-[11px] text-[#78533A] px-1">
+                  {t.contactCallNote}
+                </p>
+              </div>
+
+              {addressStepError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {addressStepError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>{t.continueToPaymentBtn}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Payment Modal (kept as-is) */}
+      {checkoutStep === 'payment' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCheckoutStep(null)}
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200 shadow-2xl"
+          >
+            {/* Header + Step Indicator */}
+            <div className="space-y-3 border-b border-amber-200/70 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep('address')}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5C3A21] hover:text-[#2D180A] px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> {t.backBtn}
+                </button>
+                <div className="flex items-center gap-1.5 text-[10px] font-extrabold text-[#9C7254]">
+                  <span className="text-[#1E5631]">
+                    ✓ {t.stepAccountLabel}
+                  </span>
+                  <span>→</span>
+                  <span className="text-[#1E5631]">
+                    ✓ {t.stepAddressLabel}
+                  </span>
+                  <span>→</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#C84B11] text-white">
+                    3. {t.stepPaymentLabel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutStep(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div>
+                <h2 className="font-black text-lg text-[#2D180A]">
+                  {t.paymentStepTitle}
+                </h2>
+                <p className="text-xs text-[#1E5631] font-bold">
+                  {t.paymentStepSubtitle}
+                </p>
+              </div>
+            </div>
+
+            {/* Compact Confirmed Address + Total Strip */}
+            <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#9C7254]">
+                  {dropoff === 'lobby' ? t.pickUpAtLabel : t.deliverToLabel}
+                </p>
+                <p className="font-extrabold text-[#2D180A] truncate">
+                  {dropoff === 'lobby'
+                    ? `🏢 ${!isResident ? 'Tower 3' : tower} Lobby${
+                        !isResident
+                          ? ' (Non-Resident)'
+                          : unitNumber.trim()
+                          ? ` • Unit ${unitNumber.trim()}`
+                          : ''
+                      }`
+                    : `🚪 ${tower} • Unit ${unitNumber.trim()}`}
+                </p>
+                <p className="text-[11px] text-[#78533A] truncate">
+                  {customerName} • {contactNumber} •{' '}
+                  <strong className="text-[#2D180A]">₱{cartSubtotal}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutStep('address')}
+                className="shrink-0 text-xs font-extrabold text-[#C84B11] hover:underline cursor-pointer"
+              >
+                {t.editAddressBtn}
+              </button>
+            </div>
+
+            <form onSubmit={handlePlaceOrder} className="space-y-4">
+              {/* Quick Silog / Kusina Preferences */}
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A]">
+                  {t.kitchenRequestLabel}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {t.quickRequests.map((chip) => {
+                    const active = notes.includes(chip);
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => toggleQuickNote(chip)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                          active
+                            ? 'bg-amber-200 text-[#2D180A] border-amber-400'
+                            : 'bg-white text-[#78533A] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
+                <FloatingInput
+                  type="text"
+                  compact
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  label={t.notesPlaceholder}
+                />
+              </div>
+
+              {/* Payment Channel Selector (kept as-is) */}
+              <div className="space-y-2.5">
+                <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
+                  <Wallet className="w-3.5 h-3.5" /> {t.paymentMethodLabel}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'cod', label: '💵 COD' },
+                    { id: 'gcash', label: '📱 GCash' },
+                    { id: 'bank_transfer', label: '🏦 Bank' },
+                  ].map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm.id as PaymentMethod)}
+                      className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        paymentMethod === pm.id
+                          ? 'bg-[#1E5631] text-white border-[#1E5631]'
+                          : 'bg-white text-[#5C3A21] border-amber-200'
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
+                </div>
+
+                {paymentMethod === 'cod' && (
+                  <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 space-y-2">
+                    <p className="text-xs text-[#5C3A21] font-semibold">
+                      {t.codPrompt}
+                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {['', '500', '1000'].map((bill) => (
+                        <button
+                          key={bill || 'exact'}
+                          type="button"
+                          onClick={() => setCodChangeFor(bill)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                            codChangeFor === bill
+                              ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                              : 'bg-white text-[#5C3A21] border-amber-200'
+                          }`}
+                        >
+                          {bill ? t.codBill(bill) : t.codExact}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-[#78533A]">
+                      {t.codTransferNote}
+                    </p>
+                  </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={isPending || cart.length === 0}
-                  className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                {paymentMethod === 'gcash' && (
+                  <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-extrabold text-sky-950">
+                          GCash: {paymentConfig.gcashNumber}
+                        </p>
+                        <p className="text-sky-800">{paymentConfig.gcashName}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText('gcash', paymentConfig.gcashNumber)
+                        }
+                        className="bg-white border border-sky-200 px-2.5 py-1 rounded-lg font-bold text-sky-900 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedField === 'gcash' ? (
+                          <>
+                            <Check className="w-3 h-3" /> {t.copied}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> {t.copyNumber}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {!payLater && (
+                      <FloatingInput
+                        type="text"
+                        required
+                        compact
+                        borderTone="sky"
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        label={t.gcashRefPlaceholder}
+                        className="rounded-lg"
+                      />
+                    )}
+                    <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={payLater}
+                        onChange={(e) => setPayLater(e.target.checked)}
+                        className="mt-0.5 rounded border-sky-300 accent-[#C84B11]"
+                      />
+                      <div>
+                        <span className="font-bold text-sky-950 block">
+                          {t.payLaterLabel}
+                        </span>
+                        <span className="text-[11px] text-sky-800/90">
+                          {t.payLaterHint}
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                )}
+
+                {paymentMethod === 'bank_transfer' && (
+                  <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-extrabold text-indigo-950">
+                        {paymentConfig.bankDetails}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyText('bank', paymentConfig.bankDetails)
+                        }
+                        className="shrink-0 bg-white border border-indigo-200 px-2.5 py-1 rounded-lg font-bold text-indigo-900 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedField === 'bank' ? (
+                          <>
+                            <Check className="w-3 h-3" /> {t.copied}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> {t.copy}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {!payLater && (
+                      <FloatingInput
+                        type="text"
+                        required
+                        compact
+                        borderTone="indigo"
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        label={t.bankRefPlaceholder}
+                        className="rounded-lg"
+                      />
+                    )}
+                    <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={payLater}
+                        onChange={(e) => setPayLater(e.target.checked)}
+                        className="mt-0.5 rounded border-indigo-300 accent-[#C84B11]"
+                      />
+                      <div>
+                        <span className="font-bold text-indigo-950 block">
+                          {t.payLaterLabel}
+                        </span>
+                        <span className="text-[11px] text-indigo-800/90">
+                          {t.payLaterHint}
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {orderError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {orderError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={isPending || cart.length === 0}
+                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isPending
+                  ? t.submittingOrder
+                  : t.submitOrder(cartSubtotal)}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Step 5: Order Confirmation Modal */}
+      {checkoutStep === 'confirmed' && confirmedOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="bg-[#FFFDF9] w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 space-y-4 border border-amber-200 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-200/70 pb-3">
+              <div>
+                <h2 className="font-black text-lg text-[#2D180A]">
+                  {confirmedOrder.isToPay
+                    ? t.checkoutToPayTitle
+                    : t.checkoutConfirmedTitle}
+                </h2>
+                <p className="text-xs text-[#1E5631] font-bold">
+                  {t.checkoutSubtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmedOrder(null);
+                  setCheckoutStep(null);
+                }}
+                className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 py-2">
+              {confirmedOrder.isToPay ? (
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-center space-y-2">
+                  <div className="w-10 h-10 rounded-full bg-amber-500 text-white mx-auto flex items-center justify-center">
+                    <Clock className="w-5 h-5" />
+                  </div>
+                  <span className="inline-block text-[11px] font-black uppercase tracking-wide bg-amber-200 text-[#3B1F0E] px-2.5 py-0.5 rounded-full">
+                    {t.orderToPayBadge}
+                  </span>
+                  <p className="text-2xl font-black text-[#2D180A]">
+                    {confirmedOrder.orderCode}
+                  </p>
+                  <p className="text-xs text-[#4A2B16] leading-relaxed font-medium">
+                    {t.orderToPayReminder}
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-4 text-center space-y-1">
+                  <div className="w-10 h-10 rounded-full bg-[#1E5631] text-white mx-auto flex items-center justify-center">
+                    <Check className="w-5 h-5" />
+                  </div>
+                  <p className="text-xs font-bold text-[#1E5631] uppercase">
+                    {t.orderCodeLabel}
+                  </p>
+                  <p className="text-2xl font-black text-[#2D180A]">
+                    {confirmedOrder.orderCode}
+                  </p>
+                  <p className="text-xs text-[#4A2B16]">
+                    {t.orderEtaPrefix} <strong>{t.orderEtaTime}</strong>
+                    {t.orderEtaSuffix}
+                  </p>
+                </div>
+              )}
+
+              {profile && !profile.phone_verified && (
+                <OtpVerifyBox
+                  language={language}
+                  onVerified={() =>
+                    setProfile((prev) =>
+                      prev ? { ...prev, phone_verified: true } : prev
+                    )
+                  }
+                />
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link
+                  href="/orders"
+                  onClick={() => {
+                    setConfirmedOrder(null);
+                    setCheckoutStep(null);
+                  }}
+                  className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-extrabold py-3 rounded-2xl text-sm text-center"
                 >
-                  {isPending
-                    ? t.submittingOrder
-                    : t.submitOrder(cartSubtotal)}
+                  {t.viewMyOrdersBtn}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmedOrder(null);
+                    setCheckoutStep(null);
+                  }}
+                  className="w-full bg-[#3B1F0E] text-amber-50 font-extrabold py-3 rounded-2xl text-sm cursor-pointer"
+                >
+                  {t.backToMenu}
                 </button>
-              </form>
-            )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -2312,12 +2854,12 @@ export default function StorefrontClient({
                   <option value="Tower 2">Tower 2</option>
                   <option value="Tower 3">Tower 3</option>
                 </select>
-                <input
+                <FloatingInput
                   type="text"
+                  containerClassName="flex-1"
                   value={newWishItem}
                   onChange={(e) => setNewWishItem(e.target.value)}
-                  placeholder={t.wishlistPlaceholder}
-                  className="flex-1 bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                  label={t.wishlistPlaceholder}
                 />
               </div>
               <button

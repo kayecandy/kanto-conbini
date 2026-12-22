@@ -27,9 +27,15 @@ export async function placeOrderAction(input: CreateOrderInput) {
   if (!input.items || input.items.length === 0) {
     return { success: false, error: 'Walang laman ang bayong mo (your basket is empty).' };
   }
-  if (!input.unit_number.trim() || !input.customer_name.trim() || !input.contact_number.trim()) {
-    return { success: false, error: 'Please complete your Tower, Unit Number, and contact number.' };
+  const isLobbyPickup = input.dropoff_preference === 'lobby';
+  const cleanedUnit = input.unit_number.trim();
+  if (!input.customer_name.trim() || !input.contact_number.trim()) {
+    return { success: false, error: 'Please complete your name and contact number.' };
   }
+  if (!isLobbyPickup && !cleanedUnit) {
+    return { success: false, error: 'Please enter your unit number for door delivery.' };
+  }
+  const orderUnitNumber = cleanedUnit || 'Lobby Pickup';
 
   const totalAmount = input.items.reduce(
     (sum, item) => sum + item.unit_price * item.quantity,
@@ -124,7 +130,7 @@ export async function placeOrderAction(input: CreateOrderInput) {
           username: cleanUsername,
           full_name: input.customer_name.trim(),
           tower: input.tower,
-          unit_number: input.unit_number.trim(),
+          unit_number: isLobbyPickup ? '' : cleanedUnit,
           contact_number: input.contact_number.trim(),
         },
         { onConflict: 'user_id' }
@@ -135,15 +141,18 @@ export async function placeOrderAction(input: CreateOrderInput) {
       }
     }
   } else {
-    // Keep profile delivery details fresh if profile exists
+    // Keep profile delivery details fresh (preserve saved unit # if placing a lobby pickup)
+    const profileUpdate: Record<string, string> = {
+      full_name: input.customer_name.trim(),
+      tower: input.tower,
+      contact_number: input.contact_number.trim(),
+    };
+    if (!isLobbyPickup && cleanedUnit) {
+      profileUpdate.unit_number = cleanedUnit;
+    }
     await supabase
       .from('profiles')
-      .update({
-        full_name: input.customer_name.trim(),
-        tower: input.tower,
-        unit_number: input.unit_number.trim(),
-        contact_number: input.contact_number.trim(),
-      })
+      .update(profileUpdate)
       .eq('user_id', user.id);
   }
 
@@ -154,7 +163,7 @@ export async function placeOrderAction(input: CreateOrderInput) {
       order_code: orderCode,
       customer_name: input.customer_name.trim(),
       tower: input.tower,
-      unit_number: input.unit_number.trim(),
+      unit_number: orderUnitNumber,
       contact_number: input.contact_number.trim(),
       dropoff_preference: input.dropoff_preference,
       payment_method: input.payment_method,

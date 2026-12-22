@@ -86,8 +86,8 @@ export async function signUpCustomerAction(input: {
   username: string;
   password: string;
   full_name: string;
-  tower: SunshineTower;
-  unit_number: string;
+  tower?: SunshineTower;
+  unit_number?: string;
   contact_number: string;
 }) {
   const { isConfigured } = getSupabaseEnv();
@@ -102,10 +102,10 @@ export async function signUpCustomerAction(input: {
     return { success: false, error: 'Password must be at least 6 characters.' };
   }
 
-  if (!input.full_name.trim() || !input.unit_number.trim() || !input.contact_number.trim()) {
+  if (!input.full_name.trim() || !input.contact_number.trim()) {
     return {
       success: false,
-      error: 'Please complete your name, unit number, and mobile number.',
+      error: 'Please complete your name and mobile number.',
     };
   }
 
@@ -141,8 +141,8 @@ export async function signUpCustomerAction(input: {
       user_id: signUpData.user.id,
       username: cleanUsername,
       full_name: input.full_name.trim(),
-      tower: input.tower,
-      unit_number: input.unit_number.trim(),
+      tower: input.tower || 'Tower 1',
+      unit_number: (input.unit_number || '').trim(),
       contact_number: input.contact_number.trim(),
     },
     { onConflict: 'user_id' }

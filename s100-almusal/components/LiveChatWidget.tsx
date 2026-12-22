@@ -5,6 +5,7 @@ import { MessageCircle, Send, Trash2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/env';
 import { Language, STOREFRONT_COPY } from '@/lib/i18n';
+import { FloatingInput } from '@/components/FloatingField';
 
 const CHAT_STORAGE_KEY = 'sinag_s100_live_chat_v1';
 const CHAT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -361,13 +362,15 @@ export default function LiveChatWidget({
             onSubmit={handleSend}
             className="p-2.5 bg-white border-t border-amber-200 flex items-center gap-2"
           >
-            <input
+            <FloatingInput
               type="text"
+              compact
+              containerClassName="flex-1"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={t.chatPlaceholder}
+              label={t.chatPlaceholder}
               maxLength={1000}
-              className="flex-1 bg-amber-50/60 border border-amber-200 rounded-xl px-3 py-2 text-xs text-[#2D180A] focus:outline-none focus:ring-2 focus:ring-[#C84B11]"
+              className="bg-amber-50/60"
             />
             <button
               type="submit"

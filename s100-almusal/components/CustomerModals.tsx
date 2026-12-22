@@ -11,6 +11,7 @@ import {
   verifyCustomerOtpAction,
   verifyMobileLoginOtpAction,
 } from '@/app/actions/auth';
+import { FloatingInput } from '@/components/FloatingField';
 
 export function OtpVerifyBox({
   language,
@@ -67,14 +68,15 @@ export function OtpVerifyBox({
       </div>
 
       <form onSubmit={handleVerify} className="flex gap-2">
-        <input
+        <FloatingInput
           type="text"
           inputMode="numeric"
           maxLength={6}
+          containerClassName="flex-1"
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          placeholder={t.otpPlaceholder}
-          className="flex-1 bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm font-mono tracking-widest text-center"
+          label={t.otpPlaceholder}
+          className="font-mono tracking-widest"
         />
         <button
           type="submit"
@@ -114,7 +116,7 @@ export function CustomerLoginForm({
   onLoggedIn: (profile: CustomerProfile | null, orders: OrderRecord[]) => void;
 }) {
   const t = STOREFRONT_COPY[language];
-  const [mode, setMode] = useState<'mobile' | 'password'>('mobile');
+  const [mode, setMode] = useState<'password' | 'mobile'>('password');
 
   // Password login state
   const [username, setUsername] = useState('');
@@ -191,21 +193,6 @@ export function CustomerLoginForm({
         <button
           type="button"
           onClick={() => {
-            setMode('mobile');
-            setError(null);
-            setNotice(null);
-          }}
-          className={`py-2 px-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-            mode === 'mobile'
-              ? 'bg-[#3B1F0E] text-amber-50 shadow-xs'
-              : 'text-[#5C3A21] hover:text-[#2D180A]'
-          }`}
-        >
-          {t.loginTabMobile}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
             setMode('password');
             setError(null);
             setNotice(null);
@@ -218,6 +205,21 @@ export function CustomerLoginForm({
         >
           {t.loginTabPassword}
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode('mobile');
+            setError(null);
+            setNotice(null);
+          }}
+          className={`py-2 px-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+            mode === 'mobile'
+              ? 'bg-[#3B1F0E] text-amber-50 shadow-xs'
+              : 'text-[#5C3A21] hover:text-[#2D180A]'
+          }`}
+        >
+          {t.loginTabMobile}
+        </button>
       </div>
 
       {mode === 'mobile' ? (
@@ -226,17 +228,14 @@ export function CustomerLoginForm({
             <p className="text-xs text-[#78533A] leading-relaxed">
               {t.mobileLoginHint}
             </p>
-            <div className="relative">
-              <Smartphone className="w-4 h-4 text-[#9C7254] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="tel"
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder={t.contactPlaceholder}
-                className="w-full bg-white border border-amber-200 rounded-xl pl-9 pr-3 py-2.5 text-sm"
-              />
-            </div>
+            <FloatingInput
+              type="tel"
+              required
+              leadingIcon={<Smartphone className="w-4 h-4" />}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              label={t.contactPlaceholder}
+            />
 
             {error && (
               <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
@@ -277,7 +276,7 @@ export function CustomerLoginForm({
               </p>
             </div>
 
-            <input
+            <FloatingInput
               type="text"
               inputMode="numeric"
               maxLength={6}
@@ -285,8 +284,8 @@ export function CustomerLoginForm({
               autoFocus
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-              placeholder={t.otpPlaceholder}
-              className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-base font-mono tracking-[0.3em] text-center"
+              label={t.otpPlaceholder}
+              className="text-base font-mono tracking-[0.25em]"
             />
 
             <div className="flex items-center justify-between text-[11px]">
@@ -320,21 +319,19 @@ export function CustomerLoginForm({
         )
       ) : (
         <form onSubmit={handlePasswordSubmit} className="space-y-3">
-          <input
+          <FloatingInput
             type="text"
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder={t.usernamePlaceholder}
-            className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
+            label={t.usernamePlaceholder}
           />
-          <input
+          <FloatingInput
             type="password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={t.passwordPlaceholder}
-            className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
+            label={t.passwordPlaceholder}
           />
 
           {error && (

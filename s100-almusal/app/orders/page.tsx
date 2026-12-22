@@ -6,7 +6,16 @@ import OrdersPageClient from '@/components/OrdersPageClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function OrdersPage() {
+export default async function OrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ order?: string }>;
+}) {
+  const params = await searchParams;
+  const initialSelectedOrderCode =
+    typeof params?.order === 'string' && params.order.trim()
+      ? params.order.trim()
+      : null;
   const { isConfigured } = getSupabaseEnv();
   let initialProfile: CustomerProfile | null = null;
   let initialOrders: OrderRecord[] = [];
@@ -78,6 +87,7 @@ export default async function OrdersPage() {
       initialIsLoggedIn={isLoggedIn}
       initialIsAdmin={isAdmin}
       initialUserId={userId}
+      initialSelectedOrderCode={initialSelectedOrderCode}
       hasNetworkError={hasNetworkError}
       paymentConfig={paymentConfig}
     />

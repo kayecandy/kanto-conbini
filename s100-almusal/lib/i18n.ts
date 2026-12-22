@@ -28,6 +28,37 @@ export interface StorefrontCopy {
   basketSub: string;
   checkoutConfirmedTitle: string;
   checkoutToPayTitle: string;
+  cartModalTitle: string;
+  cartCheckoutBtn: (total: number) => string;
+  stepAccountLabel: string;
+  stepAddressLabel: string;
+  stepPaymentLabel: string;
+  authStepTitle: string;
+  authStepSubtitle: string;
+  authLoginTab: string;
+  authSignupTab: string;
+  createAccountSendOtpBtn: string;
+  creatingAccountBtn: string;
+  verifyToContinueHint: (phone: string) => string;
+  addressStepTitle: string;
+  addressStepSubtitle: string;
+  dropoffUnitDesc: string;
+  dropoffLobbyDesc: string;
+  lobbyWhoLabel: string;
+  lobbyResidentTab: string;
+  lobbyNonResidentTab: string;
+  lobbyTowerSelectLabel: string;
+  lobbyUnitOptionalPlaceholder: string;
+  nonResidentWelcomeTitle: string;
+  nonResidentWelcomeBody: string;
+  nonResidentLockedLocation: string;
+  continueToPaymentBtn: string;
+  paymentStepTitle: string;
+  paymentStepSubtitle: string;
+  deliverToLabel: string;
+  pickUpAtLabel: string;
+  editAddressBtn: string;
+  backBtn: string;
   checkoutTitle: string;
   checkoutSubtitle: string;
   orderCodeLabel: string;
@@ -202,6 +233,39 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     basketSub: 'Sunshine 100 Towers 1, 2 & 3 • COD / GCash / Bank',
     checkoutConfirmedTitle: 'Thank you, Neighbor! Your order is in the kitchen',
     checkoutToPayTitle: 'Order Saved — Awaiting Payment',
+    cartModalTitle: 'Your Cart',
+    cartCheckoutBtn: (total) => `Checkout • ₱${total}`,
+    stepAccountLabel: 'Account',
+    stepAddressLabel: 'Address',
+    stepPaymentLabel: 'Payment',
+    authStepTitle: 'Log In or Sign Up',
+    authStepSubtitle: 'Quick sign-in & mobile verification before checkout',
+    authLoginTab: 'Log In',
+    authSignupTab: 'Create Account',
+    createAccountSendOtpBtn: 'Create Account & Send OTP',
+    creatingAccountBtn: 'Creating account...',
+    verifyToContinueHint: (phone) =>
+      `Almost there! Verify ${phone} with the 6-digit OTP to continue to delivery.`,
+    addressStepTitle: 'Delivery or Lobby Pick-Up',
+    addressStepSubtitle: 'Choose how you would like to receive your order',
+    dropoffUnitDesc: 'Free delivery right to your Sunshine 100 unit door',
+    dropoffLobbyDesc: 'Pick up at the lobby (residents & non-residents welcome)',
+    lobbyWhoLabel: 'Are you a Sunshine 100 resident?',
+    lobbyResidentTab: '🏠 Resident',
+    lobbyNonResidentTab: '👋 Non-Resident',
+    lobbyTowerSelectLabel: 'Choose Lobby Tower',
+    lobbyUnitOptionalPlaceholder: 'Unit # (optional)',
+    nonResidentWelcomeTitle: 'Non-residents are warmly welcome!',
+    nonResidentWelcomeBody:
+      'Orders for non-residents and visitors are available for pick-up at the Tower 3 Lobby.',
+    nonResidentLockedLocation: 'Pick-up Location: Sunshine 100 • Tower 3 Lobby',
+    continueToPaymentBtn: 'Continue to Payment',
+    paymentStepTitle: 'Payment & Kitchen Requests',
+    paymentStepSubtitle: 'Review your payment method and place your order',
+    deliverToLabel: 'Deliver to',
+    pickUpAtLabel: 'Pick up at',
+    editAddressBtn: 'Edit',
+    backBtn: 'Back',
     checkoutTitle: 'Unit Delivery • Sunshine 100',
     checkoutSubtitle: '🛵 Free Door-to-Door Condo Delivery • Pioneer St.',
     orderCodeLabel: 'Breakfast Order Code',
@@ -399,6 +463,39 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     basketSub: 'Sunshine 100 Towers 1, 2 & 3 • COD / GCash / Bank',
     checkoutConfirmedTitle: 'Salamat, Kapitbahay! Nakapila na sa Kusina',
     checkoutToPayTitle: 'Naka-save ang Order — Naghihintay ng Bayad',
+    cartModalTitle: 'Bayong Mo',
+    cartCheckoutBtn: (total) => `Mag-Checkout • ₱${total}`,
+    stepAccountLabel: 'Account',
+    stepAddressLabel: 'Address',
+    stepPaymentLabel: 'Bayad',
+    authStepTitle: 'Mag-Log In o Gumawa ng Account',
+    authStepSubtitle: 'Mabilis na log-in at mobile verification bago mag-checkout',
+    authLoginTab: 'Log In',
+    authSignupTab: 'Gumawa ng Account',
+    createAccountSendOtpBtn: 'Gumawa ng Account at Magpadala ng OTP',
+    creatingAccountBtn: 'Ginagawa ang account...',
+    verifyToContinueHint: (phone) =>
+      `Konti na lang! I-verify ang ${phone} gamit ang 6-digit OTP para magpatuloy.`,
+    addressStepTitle: 'Delivery o Pick-Up sa Lobby',
+    addressStepSubtitle: 'Piliin kung paano mo gustong matanggap ang order mo',
+    dropoffUnitDesc: 'Libreng hatid hanggang sa pinto ng unit mo sa Sunshine 100',
+    dropoffLobbyDesc: 'Pick-up sa lobby (welcome ang residents at non-residents)',
+    lobbyWhoLabel: 'Residente ka ba ng Sunshine 100?',
+    lobbyResidentTab: '🏠 Resident',
+    lobbyNonResidentTab: '👋 Non-Resident',
+    lobbyTowerSelectLabel: 'Pumili ng Tower Lobby',
+    lobbyUnitOptionalPlaceholder: 'Unit # (optional)',
+    nonResidentWelcomeTitle: 'Welcome po ang mga non-resident!',
+    nonResidentWelcomeBody:
+      'Para sa mga non-resident at bisita, sa Tower 3 Lobby po ang pick-up ng inyong order.',
+    nonResidentLockedLocation: 'Pick-up Location: Sunshine 100 • Tower 3 Lobby',
+    continueToPaymentBtn: 'Magpatuloy sa Bayad',
+    paymentStepTitle: 'Bayad at Request sa Kusina',
+    paymentStepSubtitle: 'Piliin ang paraan ng bayad at i-confirm ang order',
+    deliverToLabel: 'Ihahatid sa',
+    pickUpAtLabel: 'Pick-up sa',
+    editAddressBtn: 'Palitan',
+    backBtn: 'Bumalik',
     checkoutTitle: 'Hatid sa Unit • Sunshine 100',
     checkoutSubtitle: '🛵 Libre Door-to-Door Condo Delivery • Pioneer St.',
     orderCodeLabel: 'Almusal Order Code',
