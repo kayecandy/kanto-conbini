@@ -327,6 +327,58 @@ export async function upvoteWishlistItemAction(id: string) {
   return { success: true };
 }
 
+export async function completeMyOrderAction(orderId: string) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Database is not connected.' };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { success: false, error: 'Please log in to complete your order.' };
+  }
+
+  const { data: updated, error } = await supabase
+    .from('orders')
+    .update({ status: 'complete' })
+    .eq('id', orderId)
+    .eq('user_id', user.id)
+    .eq('status', 'delivered')
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+  if (!updated) {
+    return {
+      success: false,
+      error: 'Only delivered orders can be marked as complete.',
+    };
+  }
+
+  const { data: dbOrders } = await supabase
+    .from('orders')
+    .select('*, order_items(id, product_id, product_name, unit_price, quantity, options)')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(30);
+
+  const orders = (dbOrders || []).map((o) => ({
+    ...o,
+    total_amount: Number(o.total_amount),
+  })) as OrderRecord[];
+
+  revalidatePath('/');
+  revalidatePath('/orders');
+  revalidatePath('/admin');
+  return { success: true, orders };
+}
+
 export async function updateOrderStatusAction(orderId: string, status: OrderStatus) {
   const supabase = await createClient();
   const { error } = await supabase

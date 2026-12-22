@@ -32,6 +32,7 @@ const STATUS_FLOW: { id: OrderStatus; label: string; color: string }[] = [
   { id: 'preparing', label: 'Niluluto', color: 'bg-orange-100 text-orange-950' },
   { id: 'out_for_delivery', label: 'Paakyat sa Unit', color: 'bg-sky-100 text-sky-950' },
   { id: 'delivered', label: 'Nahatid Na', color: 'bg-emerald-100 text-emerald-950' },
+  { id: 'complete', label: 'Complete', color: 'bg-teal-100 text-teal-950' },
   { id: 'cancelled', label: 'Cancelled', color: 'bg-stone-200 text-stone-600' },
 ];
 

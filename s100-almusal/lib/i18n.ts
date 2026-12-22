@@ -169,7 +169,7 @@ export interface StorefrontCopy {
   attachRefSubmit: string;
   switchToCodBtn: string;
   updatingPayment: string;
-  statusLabels: Record<'to_pay' | 'pending' | 'preparing' | 'out_for_delivery' | 'delivered' | 'cancelled', string>;
+  statusLabels: Record<'to_pay' | 'pending' | 'preparing' | 'out_for_delivery' | 'delivered' | 'complete' | 'cancelled', string>;
   networkErrorBanner: string;
   retryBtn: string;
   viewMyOrdersBtn: string;
@@ -216,7 +216,10 @@ export interface StorefrontCopy {
   trackerCaptionPending: string;
   trackerCaptionPreparing: string;
   trackerCaptionOnTheWay: (dest: string) => string;
+  trackerCaptionDelivered: string;
   trackerAttachPaymentBtn: string;
+  trackerCompleteOrderBtn: string;
+  trackerCompletingOrder: string;
   trackerMessageKitchenBtn: string;
   trackerViewDetails: string;
   trackerHideDetails: string;
@@ -428,6 +431,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
       preparing: 'Cooking in Kitchen',
       out_for_delivery: 'On the Way',
       delivered: 'Delivered',
+      complete: 'Complete',
       cancelled: 'Cancelled',
     },
     networkErrorBanner:
@@ -479,7 +483,10 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerCaptionPending: 'Est. Delivery: 15–20 mins • Order received in our kitchen',
     trackerCaptionPreparing: 'Est. Delivery: 15–20 mins • Freshly cooking your breakfast',
     trackerCaptionOnTheWay: (dest) => `Arriving soon • On the way to ${dest}`,
+    trackerCaptionDelivered: 'Order delivered • Tap details to mark complete',
     trackerAttachPaymentBtn: 'Attach Payment',
+    trackerCompleteOrderBtn: 'Complete Order',
+    trackerCompletingOrder: 'Completing...',
     trackerMessageKitchenBtn: 'Message Kitchen',
     trackerViewDetails: 'View Details',
     trackerHideDetails: 'Hide Details',
@@ -689,6 +696,7 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
       preparing: 'Niluluto sa Kusina',
       out_for_delivery: 'Paakyat na sa Unit',
       delivered: 'Nahatid Na',
+      complete: 'Kumpleto Na',
       cancelled: 'Cancelled',
     },
     networkErrorBanner:
@@ -740,7 +748,10 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerCaptionPending: 'Est. Delivery: 15–20 mins • Natanggap na sa aming kusina',
     trackerCaptionPreparing: 'Est. Delivery: 15–20 mins • Bagong niluluto ang almusal mo',
     trackerCaptionOnTheWay: (dest) => `Malapit na • Papunta na sa ${dest}`,
+    trackerCaptionDelivered: 'Nahatid na • Buksan ang detalye para makumpleto',
     trackerAttachPaymentBtn: 'Mag-attach ng Bayad',
+    trackerCompleteOrderBtn: 'Kumpletuhin ang Order',
+    trackerCompletingOrder: 'Kinukumpleto...',
     trackerMessageKitchenBtn: 'Message Kusina',
     trackerViewDetails: 'Tingnan ang Detalye',
     trackerHideDetails: 'Itago ang Detalye',

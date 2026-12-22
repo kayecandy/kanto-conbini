@@ -137,7 +137,7 @@ export default function StorefrontClient({
   const [chatTrigger, setChatTrigger] = useState<LiveChatTrigger | null>(null);
   const [trackerVisibility, setTrackerVisibility] = useState<
     'expanded' | 'minimized' | 'hidden'
-  >('hidden');
+  >('expanded');
 
   // Separated Checkout Flow State
   const [checkoutStep, setCheckoutStep] = useState<
@@ -268,7 +268,7 @@ export default function StorefrontClient({
   const activeOrders = useMemo(
     () =>
       myOrders.filter(
-        (o) => o.status !== 'delivered' && o.status !== 'cancelled'
+        (o) => o.status !== 'complete' && o.status !== 'cancelled'
       ),
     [myOrders]
   );
@@ -1361,10 +1361,19 @@ export default function StorefrontClient({
 
       {/* Single Unified Fixed Bottom Dock: Cart Bar + Active Order Tracker + Chat Button */}
       <div
-        className={`fixed inset-x-0 z-40 pointer-events-none overflow-x-clip ${
+        style={{
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: activeOrders.length > 0 ? 0 : 12,
+          zIndex: 40,
+          transform: 'translate3d(0, 0, 0)',
+          WebkitTransform: 'translate3d(0, 0, 0)',
+        }}
+        className={`pointer-events-none ${
           activeOrders.length > 0
-            ? 'bottom-0 lg:bottom-4 px-0 lg:px-4'
-            : 'bottom-3 sm:bottom-4 px-3 sm:px-4'
+            ? 'px-0 lg:px-4'
+            : 'sm:bottom-4 px-3 sm:px-4'
         }`}
       >
         <div className="max-w-[1120px] mx-auto flex flex-col gap-2.5">
@@ -1430,7 +1439,7 @@ export default function StorefrontClient({
 
             <div
               className={`self-end shrink-0 ${
-                activeOrders.length > 0 ? 'px-3 lg:px-0' : ''
+                activeOrders.length > 0 ? 'px-3 lg:px-0 lg:mb-4' : ''
               }`}
             >
               <LiveChatWidget

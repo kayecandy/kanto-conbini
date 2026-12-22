@@ -25,7 +25,10 @@ import {
 } from '@/lib/i18n';
 import { formatOrderItemOptions } from '@/lib/options';
 import { logoutCustomerAction } from '@/app/actions/auth';
-import { updateMyOrderPaymentAction } from '@/app/actions/store';
+import {
+  completeMyOrderAction,
+  updateMyOrderPaymentAction,
+} from '@/app/actions/store';
 import { CustomerLoginForm, OtpVerifyBox } from '@/components/CustomerModals';
 import { FloatingInput } from '@/components/FloatingField';
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
@@ -53,6 +56,7 @@ const STATUS_BADGE_STYLES: Record<OrderStatus, string> = {
   preparing: 'bg-orange-100 text-orange-950 border-orange-200',
   out_for_delivery: 'bg-sky-100 text-sky-950 border-sky-200',
   delivered: 'bg-emerald-100 text-emerald-950 border-emerald-200',
+  complete: 'bg-teal-100 text-teal-950 border-teal-200',
   cancelled: 'bg-stone-200 text-stone-600 border-stone-300',
 };
 
@@ -724,6 +728,33 @@ export default function OrdersPageClient({
                       router.refresh();
                     }}
                   />
+                )}
+
+                {selectedOrder.status === 'delivered' && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      setActionError(null);
+                      startTransition(async () => {
+                        const res = await completeMyOrderAction(selectedOrder.id);
+                        if (!res.success) {
+                          setActionError(res.error || 'Could not complete order.');
+                          return;
+                        }
+                        if (res.orders) setOrders(res.orders);
+                        router.refresh();
+                      });
+                    }}
+                    className="w-full bg-[#1E5631] hover:bg-[#164225] disabled:opacity-60 text-white font-extrabold py-3 rounded-2xl text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>
+                      {isPending
+                        ? t.trackerCompletingOrder
+                        : t.trackerCompleteOrderBtn}
+                    </span>
+                  </button>
                 )}
 
                 <div className="grid grid-cols-2 gap-2.5">

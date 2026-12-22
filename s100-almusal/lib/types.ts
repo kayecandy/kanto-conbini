@@ -31,6 +31,7 @@ export type OrderStatus =
   | 'preparing'
   | 'out_for_delivery'
   | 'delivered'
+  | 'complete'
   | 'cancelled';
 
 export interface Product {
