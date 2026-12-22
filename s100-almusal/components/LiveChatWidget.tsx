@@ -303,7 +303,7 @@ export default function LiveChatWidget({
         <div
           role="dialog"
           aria-label={t.chatTitle}
-          className="pointer-events-auto fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+          className="pointer-events-auto fixed bottom-3 right-3 left-3 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75dvh]"
         >
           {/* Header */}
           <div className="bg-[#3B1F0E] text-[#FFF8EC] px-4 py-3 flex items-center justify-between gap-2">

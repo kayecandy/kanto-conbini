@@ -52,8 +52,8 @@ export function FloatingInput({
 
   const padLeft = leadingIcon ? 'pl-9' : compact ? 'pl-3' : 'pl-3.5';
   const labelLeft = leadingIcon ? 'left-9' : compact ? 'left-3' : 'left-3.5';
-  const padVertical = compact ? 'pt-4 pb-1' : 'pt-5 pb-1.5';
-  const textSize = compact ? 'text-xs' : 'text-sm';
+  const padVertical = compact ? 'pt-5 pb-1.5 sm:pt-4 sm:pb-1' : 'pt-5 pb-1.5';
+  const textSize = compact ? 'text-[16px] sm:text-xs' : 'text-[16px] sm:text-sm';
 
   return (
     <div className={`relative ${containerClassName}`}>
@@ -107,7 +107,7 @@ export function FloatingTextarea({
         {...rest}
         id={textareaId}
         placeholder=" "
-        className={`peer w-full bg-white border rounded-xl px-3.5 pt-5 pb-2 text-xs text-[#2D180A] outline-none transition-colors ${tone.border} ${className}`}
+        className={`peer w-full bg-white border rounded-xl px-3.5 pt-5 pb-2 text-[16px] sm:text-xs text-[#2D180A] outline-none transition-colors ${tone.border} ${className}`}
       />
       <label
         htmlFor={textareaId}
