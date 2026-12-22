@@ -225,6 +225,17 @@ export interface StorefrontCopy {
   trackerHideDetails: string;
   trackerOpenOrdersPage: string;
   trackerOrderItemsLabel: string;
+  trackerOrderItemsCount: (count: number) => string;
+  trackerPaymentSummaryTitle: string;
+  trackerSubtotalLabel: string;
+  trackerDeliveryFeeLabel: string;
+  trackerCashOnDeliveryFull: string;
+  trackerDeliveryInfoTitle: string;
+  trackerDeliveryAddressLabel: string;
+  trackerPickupAddressLabel: string;
+  trackerContactLabel: string;
+  trackerChatWithStoreBtn: string;
+  trackerOrderHistoryBtn: string;
   trackerPaymentLabel: string;
   trackerNotesLabel: string;
   trackerDeliverToDoor: string;
@@ -492,6 +503,18 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerHideDetails: 'Hide Details',
     trackerOpenOrdersPage: 'Open Full Order History',
     trackerOrderItemsLabel: 'Order Items',
+    trackerOrderItemsCount: (count) =>
+      count === 1 ? 'Order Items (1 item)' : `Order Items (${count} items)`,
+    trackerPaymentSummaryTitle: 'Payment Summary',
+    trackerSubtotalLabel: 'Subtotal',
+    trackerDeliveryFeeLabel: 'Delivery Fee',
+    trackerCashOnDeliveryFull: 'Cash on Delivery',
+    trackerDeliveryInfoTitle: 'Delivery Information',
+    trackerDeliveryAddressLabel: 'Delivery Address:',
+    trackerPickupAddressLabel: 'Pickup Location:',
+    trackerContactLabel: 'Contact:',
+    trackerChatWithStoreBtn: 'Chat with Store',
+    trackerOrderHistoryBtn: 'Order History',
     trackerPaymentLabel: 'Payment',
     trackerNotesLabel: 'Kitchen Notes',
     trackerDeliverToDoor: 'Deliver to Door',
@@ -757,6 +780,18 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
     trackerHideDetails: 'Itago ang Detalye',
     trackerOpenOrdersPage: 'Buksan ang Orders Ko',
     trackerOrderItemsLabel: 'Mga Order',
+    trackerOrderItemsCount: (count) =>
+      count === 1 ? 'Mga Order (1 item)' : `Mga Order (${count} items)`,
+    trackerPaymentSummaryTitle: 'Buod ng Bayad',
+    trackerSubtotalLabel: 'Subtotal',
+    trackerDeliveryFeeLabel: 'Delivery Fee',
+    trackerCashOnDeliveryFull: 'Cash on Delivery',
+    trackerDeliveryInfoTitle: 'Impormasyon ng Delivery',
+    trackerDeliveryAddressLabel: 'Address ng Delivery:',
+    trackerPickupAddressLabel: 'Lokasyon ng Pick-up:',
+    trackerContactLabel: 'Contact:',
+    trackerChatWithStoreBtn: 'Chat sa Kusina',
+    trackerOrderHistoryBtn: 'Mga Order',
     trackerPaymentLabel: 'Bayad',
     trackerNotesLabel: 'Request sa Kusina',
     trackerDeliverToDoor: 'Hatid sa Pinto',
