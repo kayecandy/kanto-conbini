@@ -1,0 +1,190 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { createClient } from '@/lib/supabase/server';
+import { getSupabaseEnv } from '@/lib/supabase/env';
+import {
+  normalizeUsername,
+  usernameToAuthEmail,
+  validateUsername,
+} from '@/lib/auth-helpers';
+import { CustomerProfile, OrderRecord, SunshineTower } from '@/lib/types';
+
+async function loadCustomerBundle() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { profile: null, orders: [] as OrderRecord[] };
+
+  const [{ data: profile }, { data: dbOrders }] = await Promise.all([
+    supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle(),
+    supabase
+      .from('orders')
+      .select('*, order_items(id, product_name, unit_price, quantity, options)')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(30),
+  ]);
+
+  return {
+    profile: (profile as CustomerProfile | null) ?? null,
+    orders: (dbOrders || []).map((o) => ({
+      ...o,
+      total_amount: Number(o.total_amount),
+    })) as OrderRecord[],
+  };
+}
+
+export async function loginCustomerAction(username: string, password: string) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Supabase is not configured.' };
+  }
+
+  if (!username.trim() || !password) {
+    return { success: false, error: 'Please enter your username and password.' };
+  }
+
+  const supabase = await createClient();
+  const email = usernameToAuthEmail(username);
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+  if (error) {
+    return { success: false, error: 'Invalid username or password.' };
+  }
+
+  const bundle = await loadCustomerBundle();
+  revalidatePath('/');
+  return {
+    success: true,
+    profile: bundle.profile,
+    orders: bundle.orders,
+  };
+}
+
+export async function signUpCustomerAction(input: {
+  username: string;
+  password: string;
+  full_name: string;
+  tower: SunshineTower;
+  unit_number: string;
+  contact_number: string;
+}) {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Supabase is not configured.' };
+  }
+
+  const usernameError = validateUsername(input.username);
+  if (usernameError) return { success: false, error: usernameError };
+
+  if (input.password.length < 6) {
+    return { success: false, error: 'Password must be at least 6 characters.' };
+  }
+
+  if (!input.full_name.trim() || !input.unit_number.trim() || !input.contact_number.trim()) {
+    return {
+      success: false,
+      error: 'Please complete your name, unit number, and mobile number.',
+    };
+  }
+
+  const cleanUsername = normalizeUsername(input.username);
+  const email = usernameToAuthEmail(cleanUsername);
+  const supabase = await createClient();
+
+  const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+    email,
+    password: input.password,
+  });
+
+  if (signUpError) {
+    if (signUpError.message.toLowerCase().includes('already registered')) {
+      return {
+        success: false,
+        error: 'That username is already taken. Try logging in instead.',
+      };
+    }
+    return { success: false, error: signUpError.message };
+  }
+
+  if (!signUpData.user || !signUpData.session) {
+    return {
+      success: false,
+      error:
+        'Account created, but email confirmation is enabled in Supabase Auth. Please disable "Confirm email" in Auth → Providers → Email.',
+    };
+  }
+
+  const { error: profileError } = await supabase.from('profiles').upsert(
+    {
+      user_id: signUpData.user.id,
+      username: cleanUsername,
+      full_name: input.full_name.trim(),
+      tower: input.tower,
+      unit_number: input.unit_number.trim(),
+      contact_number: input.contact_number.trim(),
+    },
+    { onConflict: 'user_id' }
+  );
+
+  if (profileError) {
+    return { success: false, error: profileError.message };
+  }
+
+  // Trigger Telegram notification with the 6-digit OTP for manual texting
+  await supabase.functions.invoke('notify-telegram', {
+    body: { action: 'signup_otp', is_resend: false },
+  });
+
+  const bundle = await loadCustomerBundle();
+  revalidatePath('/');
+  return {
+    success: true,
+    profile: bundle.profile,
+    orders: bundle.orders,
+  };
+}
+
+export async function logoutCustomerAction() {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  revalidatePath('/');
+  return { success: true };
+}
+
+export async function verifyCustomerOtpAction(code: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke('notify-telegram', {
+    body: { action: 'verify_otp', code: code.trim() },
+  });
+
+  if (error) {
+    return { success: false, error: error.message || 'Could not verify OTP.' };
+  }
+
+  if (data?.error) {
+    return { success: false, error: String(data.error) };
+  }
+
+  revalidatePath('/');
+  return { success: true };
+}
+
+export async function resendCustomerOtpAction() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke('notify-telegram', {
+    body: { action: 'signup_otp', is_resend: true },
+  });
+
+  if (error) {
+    return { success: false, error: error.message || 'Could not resend OTP.' };
+  }
+
+  if (data?.error) {
+    return { success: false, error: String(data.error) };
+  }
+
+  return { success: true };
+}

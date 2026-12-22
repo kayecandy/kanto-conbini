@@ -1,5 +1,7 @@
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseEnv } from '@/lib/supabase/env';
+import { isAdminUser } from '@/lib/auth-helpers';
 import { FALLBACK_PRODUCTS } from '@/lib/seed-data';
 import { OrderRecord, Product } from '@/lib/types';
 import AdminDashboardClient from '@/components/AdminDashboardClient';
@@ -13,10 +15,21 @@ export default async function AdminPage() {
 
   if (isConfigured) {
     const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      redirect('/login');
+    }
+    if (!isAdminUser(user)) {
+      redirect('/');
+    }
+
     const [{ data: dbOrders }, { data: dbProducts }] = await Promise.all([
       supabase
         .from('orders')
-        .select('*, order_items(id, product_name, unit_price, quantity)')
+        .select('*, order_items(id, product_name, unit_price, quantity, options)')
         .order('created_at', { ascending: false })
         .limit(50),
       supabase

@@ -14,7 +14,9 @@ import {
   addProductAction,
   toggleProductFieldAction,
   updateOrderStatusAction,
+  updateProductImageAction,
 } from '@/app/actions/store';
+import { formatOrderItemOptions } from '@/lib/options';
 
 interface AdminDashboardClientProps {
   initialOrders: OrderRecord[];
@@ -23,6 +25,7 @@ interface AdminDashboardClientProps {
 }
 
 const STATUS_FLOW: { id: OrderStatus; label: string; color: string }[] = [
+  { id: 'to_pay', label: 'To Pay', color: 'bg-rose-100 text-rose-950' },
   { id: 'pending', label: 'Bagong Order', color: 'bg-amber-100 text-amber-950' },
   { id: 'preparing', label: 'Niluluto', color: 'bg-orange-100 text-orange-950' },
   { id: 'out_for_delivery', label: 'Paakyat sa Unit', color: 'bg-sky-100 text-sky-950' },
@@ -32,7 +35,6 @@ const STATUS_FLOW: { id: OrderStatus; label: string; color: string }[] = [
 
 const CATEGORY_LABELS: Record<ProductCategory, string> = {
   silog: 'Silog Meals',
-  panaderya: 'Pandesal & Lugaw',
   inumin: 'Barako & Taho',
   sari_sari: 'Sari-Sari Tindahan',
 };
@@ -54,6 +56,9 @@ export default function AdminDashboardClient({
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState<ProductCategory>('sari_sari');
   const [emoji, setEmoji] = useState('🍳');
+  const [newImageFile, setNewImageFile] = useState<File | null>(null);
+  const [uploadingProductId, setUploadingProductId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [isComingSoon, setIsComingSoon] = useState(false);
 
   useEffect(() => {
@@ -107,22 +112,81 @@ export default function AdminDashboardClient({
     });
   }
 
+  async function uploadImageToStorage(file: File, slugHint: string): Promise<string> {
+    const supabase = createClient();
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const safeSlug = slugHint
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'item';
+    const path = `${safeSlug}-${Date.now()}.${ext}`;
+
+    const { error } = await supabase.storage
+      .from('product-images')
+      .upload(path, file, { upsert: true, contentType: file.type });
+
+    if (error) throw new Error(error.message);
+
+    const { data } = supabase.storage.from('product-images').getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  async function handleExistingProductPhotoUpload(
+    product: Product,
+    file: File | undefined
+  ) {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingProductId(product.id);
+    try {
+      const publicUrl = await uploadImageToStorage(file, product.name);
+      const res = await updateProductImageAction(product.id, publicUrl);
+      if (!res.success) {
+        setUploadError(res.error || 'Could not save image URL.');
+      } else {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === product.id ? { ...p, image_url: publicUrl } : p
+          )
+        );
+        router.refresh();
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploadingProductId(null);
+    }
+  }
+
   function handleAddProduct(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !price) return;
+    setUploadError(null);
     startTransition(async () => {
+      let imageUrl: string | null = null;
+      if (newImageFile) {
+        try {
+          imageUrl = await uploadImageToStorage(newImageFile, name);
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : 'Image upload failed.');
+          return;
+        }
+      }
+
       const res = await addProductAction({
         name,
         description,
         price: Number(price),
         category,
         emoji,
+        image_url: imageUrl,
         is_coming_soon: isComingSoon,
       });
       if (res.success) {
         setName('');
         setDescription('');
         setPrice('');
+        setNewImageFile(null);
         router.refresh();
       }
     });
@@ -201,7 +265,11 @@ export default function AdminDashboardClient({
                       </div>
                       <p className="text-xs text-[#78533A] mt-0.5">
                         {order.customer_name} • {order.contact_number} •{' '}
-                        {order.dropoff_preference === 'leave_at_door'
+                        {order.dropoff_preference === 'lobby'
+                          ? '🏢 Drop off at Lobby'
+                          : order.dropoff_preference === 'unit_door'
+                          ? '🚪 Deliver to Unit Door'
+                          : order.dropoff_preference === 'leave_at_door'
                           ? '🤫 Iwan sa pinto'
                           : '👋 Kumatok / Iabot'}
                       </p>
@@ -227,16 +295,26 @@ export default function AdminDashboardClient({
 
                   {order.order_items && order.order_items.length > 0 && (
                     <div className="bg-amber-50/70 border border-amber-200/60 rounded-xl p-3 text-xs space-y-1">
-                      {order.order_items.map((item) => (
-                        <div key={item.id} className="flex justify-between">
-                          <span className="font-bold text-[#2D180A]">
-                            {item.quantity}x {item.product_name}
-                          </span>
-                          <span className="font-semibold">
-                            ₱{item.unit_price * item.quantity}
-                          </span>
-                        </div>
-                      ))}
+                      {order.order_items.map((item) => {
+                        const optionText = formatOrderItemOptions(item.options, 'tl');
+                        return (
+                          <div key={item.id} className="flex justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-[#2D180A]">
+                                {item.quantity}x {item.product_name}
+                              </span>
+                              {optionText && (
+                                <p className="text-[11px] text-[#78533A]">
+                                  {optionText}
+                                </p>
+                              )}
+                            </div>
+                            <span className="font-semibold shrink-0">
+                              ₱{item.unit_price * item.quantity}
+                            </span>
+                          </div>
+                        );
+                      })}
                       {order.notes && (
                         <p className="pt-1 text-[#C84B11] font-bold">
                           📝 Request: {order.notes}
@@ -301,7 +379,6 @@ export default function AdminDashboardClient({
                   className="border border-amber-200 rounded-xl px-3 py-2 text-sm bg-white"
                 >
                   <option value="silog">Silog Meals</option>
-                  <option value="panaderya">Pandesal &amp; Lugaw</option>
                   <option value="inumin">Barako &amp; Taho</option>
                   <option value="sari_sari">Sari-Sari Tindahan</option>
                 </select>
@@ -330,16 +407,33 @@ export default function AdminDashboardClient({
                   Mark &ldquo;Tindahan Soon&rdquo;
                 </label>
               </div>
-              <button
-                type="submit"
-                disabled={isPending || !isSupabaseConnected}
-                className="bg-[#3B1F0E] hover:bg-[#2D180A] disabled:opacity-50 text-amber-50 text-xs font-extrabold px-4 py-2.5 rounded-xl cursor-pointer"
-              >
-                I-save sa Menu
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#5C3A21] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer hover:bg-amber-100">
+                  <span>📷 {newImageFile ? newImageFile.name : 'Upload Food Photo (optional)'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setNewImageFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={isPending || !isSupabaseConnected}
+                  className="bg-[#3B1F0E] hover:bg-[#2D180A] disabled:opacity-50 text-amber-50 text-xs font-extrabold px-4 py-2.5 rounded-xl cursor-pointer"
+                >
+                  I-save sa Menu
+                </button>
+              </div>
+              {uploadError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {uploadError}
+                </p>
+              )}
             </form>
 
-            {/* Product List with 1-Click Sari-Sari Activation */}
+            {/* Product List with 1-Click Photo Upload & Sari-Sari Activation */}
             <div className="bg-white border border-amber-200 rounded-2xl divide-y divide-amber-100">
               {products.map((product) => (
                 <div
@@ -347,7 +441,17 @@ export default function AdminDashboardClient({
                   className="p-3.5 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3">
-                    <span className="text-2xl">{product.emoji}</span>
+                    {product.image_url ? (
+                      <img
+                        src={product.image_url}
+                        alt={product.name}
+                        className="w-12 h-12 rounded-xl object-cover border border-amber-200 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                        {product.emoji}
+                      </span>
+                    )}
                     <div>
                       <p className="font-extrabold text-sm text-[#2D180A]">
                         {product.name}{' '}
@@ -361,7 +465,37 @@ export default function AdminDashboardClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        uploadingProductId === product.id
+                          ? 'bg-amber-100 text-amber-900 border-amber-300 opacity-70'
+                          : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      {uploadingProductId === product.id
+                        ? 'Uploading...'
+                        : product.image_url
+                        ? '📷 Change Photo'
+                        : '📷 Add Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={
+                          !isSupabaseConnected ||
+                          uploadingProductId === product.id
+                        }
+                        onChange={(e) => {
+                          void handleExistingProductPhotoUpload(
+                            product,
+                            e.target.files?.[0]
+                          );
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+
                     <button
                       type="button"
                       disabled={!isSupabaseConnected}

@@ -22,7 +22,12 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "postcss": "^8.5.3",
+    "supabase": "^3.7.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.3"
+  },
+  "volta": {
+    "node": "22.24.0",
+    "npm": "10.9.9"
   }
 }

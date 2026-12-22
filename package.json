@@ -1,0 +1,7 @@
+{
+  "name": "kanto-conbini",
+  "private": true,
+  "volta": {
+    "extends": "./s100-almusal/package.json"
+  }
+}

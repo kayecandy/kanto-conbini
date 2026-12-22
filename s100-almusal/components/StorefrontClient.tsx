@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useTransition } from 'react';
+import React, { useState, useMemo, useTransition, useEffect } from 'react';
 import Link from 'next/link';
 import {
   MapPin,
@@ -20,26 +20,59 @@ import {
   ArrowRight,
   Sun,
   Flame,
+  Languages,
+  User,
+  ReceiptText,
 } from 'lucide-react';
 import {
   CartItem,
+  CustomerProfile,
   DropoffPreference,
+  EggChoice,
+  ExtraEggChoice,
+  OrderItemOptions,
+  OrderRecord,
   PaymentMethod,
   Product,
   ProductCategory,
+  RiceChoice,
   SunshineTower,
   WishlistItem,
 } from '@/lib/types';
+import {
+  Language,
+  LANGUAGE_STORAGE_KEY,
+  STOREFRONT_COPY,
+} from '@/lib/i18n';
+import {
+  buildCartKey,
+  EGG_OPTIONS,
+  EXTRA_EGG_OPTIONS,
+  EXTRA_RICE_OPTIONS,
+  formatOrderItemOptions,
+  getSilogExtraPrice,
+  RICE_OPTIONS,
+} from '@/lib/options';
 import {
   placeOrderAction,
   submitWishlistItemAction,
   upvoteWishlistItemAction,
 } from '@/app/actions/store';
+import {
+  CustomerLoginModal,
+  OtpVerifyBox,
+} from '@/components/CustomerModals';
+import LiveChatWidget from '@/components/LiveChatWidget';
 
 interface StorefrontClientProps {
   initialProducts: Product[];
   initialWishlist: WishlistItem[];
+  initialProfile: CustomerProfile | null;
+  initialOrders: OrderRecord[];
+  initialIsLoggedIn: boolean;
+  initialIsAdmin: boolean;
   isSupabaseConnected: boolean;
+  hasNetworkError?: boolean;
   paymentConfig: {
     gcashNumber: string;
     gcashName: string;
@@ -48,41 +81,67 @@ interface StorefrontClientProps {
   };
 }
 
-const CATEGORIES: { id: 'all' | ProductCategory; label: string; emoji: string }[] = [
-  { id: 'all', label: 'Lahat ng Menu', emoji: '☀️' },
-  { id: 'silog', label: 'Silog Meals', emoji: '🍳' },
-  { id: 'panaderya', label: 'Pandesal & Lugaw', emoji: '🥖' },
-  { id: 'inumin', label: 'Barako & Taho', emoji: '☕' },
-  { id: 'sari_sari', label: 'Sari-Sari Tindahan', emoji: '🏪' },
+const CATEGORY_META: { id: 'all' | ProductCategory; emoji: string }[] = [
+  { id: 'all', emoji: '☀️' },
+  { id: 'silog', emoji: '🍳' },
+  { id: 'inumin', emoji: '☕' },
+  { id: 'sari_sari', emoji: '🏪' },
 ];
 
-const QUICK_SILOG_REQUESTS = [
-  'Malasado (runny) egg',
-  'Well-done egg',
-  'Extra spiced suka',
-  'Extra garlic bits',
-  'Chili oil on side',
+const MENU_SECTION_ORDER: { id: ProductCategory; emoji: string }[] = [
+  { id: 'silog', emoji: '🍳' },
+  { id: 'inumin', emoji: '☕' },
+  { id: 'sari_sari', emoji: '🏪' },
 ];
 
 export default function StorefrontClient({
   initialProducts,
   initialWishlist,
+  initialProfile,
+  initialOrders,
+  initialIsLoggedIn,
+  initialIsAdmin,
   isSupabaseConnected,
+  hasNetworkError = false,
   paymentConfig,
 }: StorefrontClientProps) {
+  const [language, setLanguage] = useState<Language>('tl');
+  const [showLanguageModal, setShowLanguageModal] = useState(false);
+
+  // Customer Account & Orders State
+  const [isLoggedIn, setIsLoggedIn] = useState(initialIsLoggedIn);
+  const [isAdmin] = useState(initialIsAdmin);
+  const [profile, setProfile] = useState<CustomerProfile | null>(initialProfile);
+  const [myOrders, setMyOrders] = useState<OrderRecord[]>(initialOrders);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+
+  // Inline Checkout Auth State (when not logged in)
+  const [checkoutAuthMode, setCheckoutAuthMode] = useState<'signup' | 'login'>('signup');
+  const [checkoutUsername, setCheckoutUsername] = useState('');
+  const [checkoutPassword, setCheckoutPassword] = useState('');
+
   const [activeCategory, setActiveCategory] = useState<'all' | ProductCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
 
+  // Per-item Silog Options Modal State
+  const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [selectedEgg, setSelectedEgg] = useState<EggChoice | null>(null);
+  const [selectedRice, setSelectedRice] = useState<RiceChoice | null>(null);
+  const [selectedExtraEgg, setSelectedExtraEgg] = useState<ExtraEggChoice | null>(null);
+  const [selectedExtraRice, setSelectedExtraRice] = useState<RiceChoice | null>(null);
+  const [customQty, setCustomQty] = useState(1);
+
   // Checkout Form State (Sunshine 100 Pioneer St.)
-  const [customerName, setCustomerName] = useState('');
-  const [tower, setTower] = useState<SunshineTower>('Tower 1');
-  const [unitNumber, setUnitNumber] = useState('');
-  const [contactNumber, setContactNumber] = useState('');
-  const [dropoff, setDropoff] = useState<DropoffPreference>('hand_to_me');
+  const [customerName, setCustomerName] = useState(initialProfile?.full_name || '');
+  const [tower, setTower] = useState<SunshineTower>(initialProfile?.tower || 'Tower 1');
+  const [unitNumber, setUnitNumber] = useState(initialProfile?.unit_number || '');
+  const [contactNumber, setContactNumber] = useState(initialProfile?.contact_number || '');
+  const [dropoff, setDropoff] = useState<DropoffPreference>('unit_door');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
+  const [payLater, setPayLater] = useState(false);
   const [codChangeFor, setCodChangeFor] = useState<string>('');
   const [paymentReference, setPaymentReference] = useState('');
   const [notes, setNotes] = useState('');
@@ -91,6 +150,7 @@ export default function StorefrontClient({
   const [confirmedOrder, setConfirmedOrder] = useState<{
     orderCode: string;
     totalAmount: number;
+    isToPay: boolean;
     summaryText: string;
   } | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -104,6 +164,31 @@ export default function StorefrontClient({
 
   const [isPending, startTransition] = useTransition();
 
+  const t = STOREFRONT_COPY[language];
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      if (saved === 'en' || saved === 'tl') {
+        setLanguage(saved);
+      } else {
+        setShowLanguageModal(true);
+      }
+    } catch {
+      setShowLanguageModal(true);
+    }
+  }, []);
+
+  function selectLanguage(nextLang: Language) {
+    setLanguage(nextLang);
+    setShowLanguageModal(false);
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLang);
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
+  }
+
   const filteredProducts = useMemo(() => {
     return initialProducts.filter((product) => {
       const matchesCategory =
@@ -111,10 +196,27 @@ export default function StorefrontClient({
       const matchesSearch =
         !searchQuery.trim() ||
         product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.description.toLowerCase().includes(searchQuery.toLowerCase());
+        product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (product.description_tl || '')
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
   }, [initialProducts, activeCategory, searchQuery]);
+
+  const groupedSections = useMemo(() => {
+    const sectionsToShow =
+      activeCategory === 'all'
+        ? MENU_SECTION_ORDER
+        : MENU_SECTION_ORDER.filter((sec) => sec.id === activeCategory);
+
+    return sectionsToShow
+      .map((sec) => ({
+        ...sec,
+        items: filteredProducts.filter((p) => p.category === sec.id),
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [activeCategory, filteredProducts]);
 
   const cartCount = useMemo(
     () => cart.reduce((total, item) => total + item.quantity, 0),
@@ -123,40 +225,70 @@ export default function StorefrontClient({
 
   const cartSubtotal = useMemo(
     () =>
-      cart.reduce(
-        (total, item) => total + item.product.price * item.quantity,
-        0
-      ),
+      cart.reduce((total, item) => total + item.unitPrice * item.quantity, 0),
     [cart]
   );
 
-  function addToCart(product: Product) {
+  function addItemToCart(
+    product: Product,
+    quantity = 1,
+    options?: OrderItemOptions
+  ) {
     if (!product.in_stock || product.is_coming_soon) return;
+    const key = buildCartKey(product.id, options);
+    const unitPrice = product.price + getSilogExtraPrice(options);
+
     setCart((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
+      const existing = prev.find((i) => i.key === key);
       if (existing) {
         return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+          i.key === key ? { ...i, quantity: i.quantity + quantity } : i
         );
       }
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { key, product, unitPrice, quantity, options }];
     });
   }
 
-  function updateQuantity(productId: string, delta: number) {
+  function handleProductOrderClick(product: Product) {
+    if (!product.in_stock || product.is_coming_soon) return;
+    if (product.category === 'silog') {
+      setCustomizingProduct(product);
+      setSelectedEgg(null);
+      setSelectedRice(null);
+      setSelectedExtraEgg(null);
+      setSelectedExtraRice(null);
+      setCustomQty(1);
+      return;
+    }
+    addItemToCart(product, 1);
+  }
+
+  function handleConfirmSilogOptions(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customizingProduct || !selectedEgg || !selectedRice) return;
+    addItemToCart(customizingProduct, customQty, {
+      egg: selectedEgg,
+      rice: selectedRice,
+      ...(selectedExtraEgg ? { extraEgg: selectedExtraEgg } : {}),
+      ...(selectedExtraRice ? { extraRice: selectedExtraRice } : {}),
+    });
+    setCustomizingProduct(null);
+  }
+
+  function updateQuantityByKey(key: string, delta: number) {
     setCart((prev) =>
       prev
         .map((item) =>
-          item.product.id === productId
-            ? { ...item, quantity: item.quantity + delta }
-            : item
+          item.key === key ? { ...item, quantity: item.quantity + delta } : item
         )
         .filter((item) => item.quantity > 0)
     );
   }
 
   function getItemQty(productId: string): number {
-    return cart.find((i) => i.product.id === productId)?.quantity || 0;
+    return cart
+      .filter((i) => i.product.id === productId)
+      .reduce((sum, i) => sum + i.quantity, 0);
   }
 
   function toggleQuickNote(chip: string) {
@@ -183,6 +315,8 @@ export default function StorefrontClient({
     e.preventDefault();
     setOrderError(null);
 
+    const isToPayOrder = paymentMethod !== 'cod' && payLater;
+
     startTransition(async () => {
       const res = await placeOrderAction({
         customer_name: customerName,
@@ -191,45 +325,62 @@ export default function StorefrontClient({
         contact_number: contactNumber,
         dropoff_preference: dropoff,
         payment_method: paymentMethod,
+        pay_later: isToPayOrder,
         cod_change_for: codChangeFor ? Number(codChangeFor) : null,
-        payment_reference: paymentReference || null,
+        payment_reference: isToPayOrder ? null : paymentReference || null,
         notes: notes || null,
+        ...(!isLoggedIn
+          ? {
+              auth: {
+                mode: checkoutAuthMode,
+                username: checkoutUsername,
+                password: checkoutPassword,
+              },
+            }
+          : {}),
         items: cart.map((c) => ({
           product_id: c.product.id,
           product_name: c.product.name,
-          unit_price: c.product.price,
+          unit_price: c.unitPrice,
           quantity: c.quantity,
+          options: c.options ?? null,
         })),
       });
 
       if (!res.success || !res.orderCode) {
-        setOrderError(res.error || 'Something went wrong placing your order.');
+        setOrderError(res.error || t.orderErrorFallback);
         return;
       }
 
       const itemLines = cart
-        .map((c) => `• ${c.quantity}x ${c.product.name} (₱${c.product.price * c.quantity})`)
+        .map((c) => {
+          const optText = formatOrderItemOptions(c.options, language);
+          return optText
+            ? `• ${c.quantity}x ${c.product.name} [${optText}] (₱${c.unitPrice * c.quantity})`
+            : `• ${c.quantity}x ${c.product.name} (₱${c.unitPrice * c.quantity})`;
+        })
         .join('\n');
 
       const paymentLine =
         paymentMethod === 'cod'
-          ? `COD${codChangeFor ? ` (Sukli para sa ₱${codChangeFor})` : ' (Exact cash)'}`
+          ? `COD${codChangeFor ? t.slipCodChange(codChangeFor) : t.slipCodExact}`
           : paymentMethod === 'gcash'
-          ? `GCash (Ref: ${paymentReference || 'Sending screenshot'})`
-          : `Bank Transfer (Ref: ${paymentReference || 'Sending screenshot'})`;
+          ? `GCash (${isToPayOrder ? t.slipPayLater : `Ref: ${paymentReference || t.slipSendingScreenshot}`})`
+          : `Bank Transfer (${isToPayOrder ? t.slipPayLater : `Ref: ${paymentReference || t.slipSendingScreenshot}`})`;
 
       const summaryText = [
-        `☀️ SINAG S100 ALMUSAL ORDER #${res.orderCode}`,
+        t.slipHeader(res.orderCode),
+        isToPayOrder ? t.slipStatusToPay : null,
         `📍 Sunshine 100 • ${tower} - Unit ${unitNumber}`,
         `👤 ${customerName} (${contactNumber})`,
-        `🚪 Hatid: ${dropoff === 'hand_to_me' ? 'Katok / Hand to me' : 'Iwan lang sa pinto'}`,
+        `${t.slipDropoffLabel} ${dropoff === 'lobby' ? t.slipDropoffLobby : t.slipDropoffUnit}`,
         `------------------`,
         itemLines,
-        notes ? `📝 Request: ${notes}` : null,
+        notes ? `${t.slipNotesLabel} ${notes}` : null,
         `------------------`,
-        `🛵 Condo Unit Delivery: LIBRE (FREE)`,
-        `💰 KABUUAN: ₱${res.totalAmount}`,
-        `💳 Bayad: ${paymentLine}`,
+        t.slipDeliveryLine,
+        `${t.slipTotalLabel} ₱${res.totalAmount}`,
+        `${t.slipPaymentLabel} ${paymentLine}`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -237,9 +388,17 @@ export default function StorefrontClient({
       setConfirmedOrder({
         orderCode: res.orderCode,
         totalAmount: res.totalAmount || cartSubtotal,
+        isToPay: isToPayOrder,
         summaryText,
       });
       setCart([]);
+      setPayLater(false);
+      setCheckoutPassword('');
+      if (!res.demoMode) {
+        setIsLoggedIn(true);
+        if (res.profile) setProfile(res.profile);
+        if (res.orders) setMyOrders(res.orders);
+      }
     });
   }
 
@@ -274,12 +433,28 @@ export default function StorefrontClient({
 
   return (
     <div className="min-h-screen pb-28">
+      {/* Network Error Bar (shown if Supabase timed out > 2s or failed) */}
+      {hasNetworkError && (
+        <div
+          role="alert"
+          className="bg-red-700 text-white text-xs px-4 py-2.5 flex items-center justify-center gap-3 border-b border-red-800"
+        >
+          <span className="font-semibold">⚠️ {t.networkErrorBanner}</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="shrink-0 bg-white text-red-800 hover:bg-red-50 font-extrabold px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+          >
+            {t.retryBtn}
+          </button>
+        </div>
+      )}
+
       {/* Demo Mode Banner (before .env.local is configured) */}
       {!isSupabaseConnected && (
         <div className="bg-[#3B1F0E] text-amber-100 text-xs px-4 py-2 text-center border-b border-amber-900/50">
           Preview Mode: Connect your Supabase URL &amp; Publishable Key in{' '}
           <code className="bg-amber-900/70 px-1.5 py-0.5 rounded">.env.local</code>{' '}
-          and run <code className="bg-amber-900/70 px-1.5 py-0.5 rounded">supabase/schema.sql</code>{' '}
           to save live orders.
         </div>
       )}
@@ -287,7 +462,7 @@ export default function StorefrontClient({
       {/* Sari-Sari Awning Stripe + Header */}
       <header className="bg-[#FFFDF8]/95 backdrop-blur border-b border-amber-200/80 sticky top-0 z-30">
         <div className="h-2 w-full bg-[repeating-linear-gradient(90deg,#C84B11_0px,#C84B11_24px,#F59E0B_24px,#F59E0B_48px,#1E5631_48px,#1E5631_72px)]" />
-        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center shadow-sm ring-2 ring-amber-200">
               <Sun className="w-6 h-6 fill-amber-100 text-white" />
@@ -298,11 +473,11 @@ export default function StorefrontClient({
                   Sinag S100
                 </h1>
                 <span className="text-[11px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded-md">
-                  Almusal &amp; Tindahan
+                  {t.storeTag}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#E9F5EC] text-[#1E5631] border border-[#B7DFC2] px-2 py-0.5 rounded-full">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#1E5631] animate-pulse" />
-                  Bukas Na
+                  {t.openNow}
                 </span>
               </div>
               <p className="text-xs text-[#78533A] flex items-center gap-1 mt-0.5">
@@ -312,39 +487,94 @@ export default function StorefrontClient({
             </div>
           </div>
 
-          <Link
-            href="/admin"
-            className="text-xs font-semibold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5"
-          >
-            Kusina Admin
-          </Link>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Language selector"
+              className="inline-flex items-center bg-amber-50 border border-amber-200 rounded-xl p-0.5 text-[11px] font-extrabold"
+            >
+              <button
+                type="button"
+                onClick={() => selectLanguage('en')}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  language === 'en'
+                    ? 'bg-[#C84B11] text-white'
+                    : 'text-[#5C3A21] hover:text-[#2D180A]'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => selectLanguage('tl')}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  language === 'tl'
+                    ? 'bg-[#C84B11] text-white'
+                    : 'text-[#5C3A21] hover:text-[#2D180A]'
+                }`}
+              >
+                TL
+              </button>
+            </div>
+
+            {isLoggedIn ? (
+              <Link
+                href="/orders"
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
+              >
+                <ReceiptText className="w-3.5 h-3.5 text-[#C84B11]" />
+                <span>{t.myOrdersBtn}</span>
+                {myOrders.some((o) => o.status === 'to_pay') && (
+                  <span className="w-2 h-2 rounded-full bg-rose-600" />
+                )}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsLoginOpen(true)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 cursor-pointer"
+              >
+                <User className="w-3.5 h-3.5 text-[#C84B11]" />
+                <span>{t.loginBtn}</span>
+              </button>
+            )}
+
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className="text-xs font-semibold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5"
+              >
+                {t.adminLink}
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 pt-5 space-y-6">
+      <main className="max-w-6xl mx-auto px-4 pt-5 space-y-6">
         {/* Filipino Morning Hero Banner (Built for Google Maps visitors) */}
-        <section className="relative overflow-hidden bg-gradient-to-br from-[#3B1F0E] via-[#5A2D12] to-[#2D180A] text-[#FFF8EC] rounded-3xl p-5 sm:p-6 shadow-md border border-amber-900/40 banig-pattern">
+        <section className="relative overflow-hidden bg-[#3B1F0E] bg-gradient-to-br from-[#3B1F0E] via-[#5A2D12] to-[#2D180A] text-[#FFF8EC] rounded-3xl p-5 sm:p-6 shadow-md border border-amber-900/40 banig-pattern">
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <span className="bg-[#F59E0B] text-[#2D180A] text-xs font-black px-3 py-1 rounded-full uppercase tracking-wide shadow-xs">
-              🛵 Libre Hatid Hanggang Pinto ng Unit
+              {t.heroFreeDelivery}
             </span>
             <span className="bg-white/10 text-amber-100 text-xs px-2.5 py-1 rounded-full flex items-center gap-1 border border-white/10">
-              <Clock className="w-3.5 h-3.5 text-amber-300" /> 15–20 mins • Towers 1, 2 &amp; 3
+              <Clock className="w-3.5 h-3.5 text-amber-300" /> {t.heroEta}
             </span>
           </div>
 
           <h2 className="text-xl sm:text-2xl font-black leading-snug tracking-tight">
-            Magandang umaga, Kapitbahay! Mainit na Silog, Pandesal at Kapeng Barako.
+            {t.heroTitle}
           </h2>
           <p className="text-amber-100/85 text-sm mt-1.5 max-w-xl">
-            Bagong luto sa loob mismo ng Sunshine 100 — hindi na kailangang bumaba sa lobby. Free door-to-door condo delivery, walang minimum order.
+            {t.heroSubtitle}
           </p>
 
           <div className="mt-4 pt-3.5 border-t border-amber-200/15 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-amber-300/90 font-semibold mr-1">Bayad:</span>
+              <span className="text-amber-300/90 font-semibold mr-1">{t.paymentLabel}</span>
               <span className="bg-[#1E5631]/80 border border-emerald-400/30 text-emerald-50 px-2.5 py-1 rounded-lg font-semibold">
-                💵 COD Accepted
+                {t.codAccepted}
               </span>
               <span className="bg-sky-600/40 border border-sky-300/30 text-sky-50 px-2.5 py-1 rounded-lg font-semibold">
                 📱 GCash
@@ -360,7 +590,7 @@ export default function StorefrontClient({
               className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 font-bold underline underline-offset-4 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Request sa Sari-Sari Store
+              {t.requestSariSari}
             </button>
           </div>
         </section>
@@ -373,13 +603,13 @@ export default function StorefrontClient({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Hanapin: tapsilog, longsilog, pandesal, champorado, barako, taho..."
+              placeholder={t.searchPlaceholder}
               className="w-full bg-white border border-amber-200 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-[#2D180A] placeholder:text-[#A68267] focus:outline-none focus:ring-2 focus:ring-[#C84B11]"
             />
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {CATEGORIES.map((cat) => {
+            {CATEGORY_META.map((cat) => {
               const isActive = activeCategory === cat.id;
               return (
                 <button
@@ -393,143 +623,215 @@ export default function StorefrontClient({
                   }`}
                 >
                   <span>{cat.emoji}</span>
-                  <span>{cat.label}</span>
+                  <span>{t.categories[cat.id]}</span>
                 </button>
               );
             })}
           </div>
         </section>
 
-        {/* Sari-Sari Tindahan Expansion Banner */}
-        {(activeCategory === 'sari_sari' || activeCategory === 'all') && (
-          <div className="bg-gradient-to-r from-amber-100/90 via-orange-50 to-amber-100/70 border border-amber-300/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-black uppercase tracking-wider text-[#9A3412] flex items-center gap-1">
-                🏪 Parating na ang Sari-Sari Tindahan sa Condo!
-              </p>
-              <p className="text-sm text-[#4A2B16] mt-0.5">
-                Anong tingi essentials, lutong-bahay sangkap, o inumin ang gusto mong laging available sa Sunshine 100?
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsWishlistOpen(true)}
-              className="shrink-0 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-100 text-xs font-bold px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-            >
-              Mag-suggest sa Tindahan <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-            </button>
-          </div>
-        )}
+        {/* Menu Sections (grouped by category in Full Menu view) */}
+        <div className="space-y-12">
+          {groupedSections.map((section) => (
+            <section key={section.id} className="space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl sm:text-2xl font-black text-[#2D180A] flex items-center gap-2.5 tracking-tight">
+                  <span>{section.emoji}</span>
+                  <span>{t.categories[section.id]}</span>
+                  <span className="text-xs font-bold text-[#9C7254] bg-amber-100/80 px-2 py-0.5 rounded-full">
+                    {section.items.length}
+                  </span>
+                </h2>
+              </div>
 
-        {/* Menu Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {filteredProducts.map((product) => {
-            const qty = getItemQty(product.id);
-            const disabled = !product.in_stock || product.is_coming_soon;
-
-            return (
-              <div
-                key={product.id}
-                className={`bg-white border rounded-2xl p-4 flex gap-3.5 justify-between transition ${
-                  disabled
-                    ? 'border-amber-200/60 opacity-85 bg-[#FFFDF9]'
-                    : 'border-amber-200/90 hover:border-[#C84B11] shadow-xs'
-                }`}
-              >
-                <div className="flex-1 min-w-0 flex flex-col justify-between">
+              {section.id === 'sari_sari' && (
+                <div className="bg-gradient-to-r from-amber-100/90 via-orange-50 to-amber-100/70 border border-amber-300/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                      {product.badge && (
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                            product.is_coming_soon
-                              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                              : 'bg-orange-100 text-[#9A3412]'
-                          }`}
-                        >
-                          {!product.is_coming_soon && (
-                            <Flame className="w-2.5 h-2.5 fill-[#C84B11] text-[#C84B11]" />
-                          )}
-                          {product.badge}
-                        </span>
-                      )}
-                      {!product.in_stock && !product.is_coming_soon && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-600">
-                          Ubos Na Today
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="font-extrabold text-[#2D180A] text-sm sm:text-base">
-                      {product.name}
-                    </h3>
-                    <p className="text-xs text-[#78533A] mt-1 line-clamp-2 leading-relaxed">
-                      {product.description}
+                    <p className="text-xs font-black uppercase tracking-wider text-[#9A3412] flex items-center gap-1">
+                      {t.sariSariBannerTitle}
+                    </p>
+                    <p className="text-sm text-[#4A2B16] mt-0.5">
+                      {t.sariSariBannerBody}
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsWishlistOpen(true)}
+                    className="shrink-0 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-100 text-xs font-bold px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                  >
+                    {t.sariSariBannerCta}{' '}
+                    <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
+                  </button>
+                </div>
+              )}
 
-                  <div className="mt-3.5 flex items-center justify-between">
-                    <span className="font-black text-base text-[#2D180A]">
-                      ₱{product.price}
-                    </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-12 pt-8">
+                {section.items.map((product) => {
+                  const qty = getItemQty(product.id);
+                  const disabled = !product.in_stock || product.is_coming_soon;
+                  const isCutout = Boolean(
+                    product.image_url &&
+                      /\.(png|webp)(\?|$)/i.test(product.image_url)
+                  );
 
-                    {product.is_coming_soon ? (
-                      <button
-                        type="button"
-                        onClick={() => setIsWishlistOpen(true)}
-                        className="text-xs font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-xl hover:bg-amber-100 cursor-pointer"
-                      >
-                        Iboto / Notify
-                      </button>
-                    ) : !product.in_stock ? (
-                      <span className="text-xs text-stone-400 font-semibold">
-                        Bukas Ulit
-                      </span>
-                    ) : qty === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => addToCart(product)}
-                        className="inline-flex items-center gap-1 bg-[#C84B11] hover:bg-[#A93D0B] text-white text-xs font-extrabold px-3.5 py-1.5 rounded-xl shadow-xs cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Order
-                      </button>
-                    ) : (
-                      <div className="inline-flex items-center gap-2 bg-[#3B1F0E] text-amber-50 rounded-xl px-2.5 py-1">
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(product.id, -1)}
-                          className="p-0.5 hover:text-amber-300 cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="text-xs font-black min-w-4 text-center">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(product.id, 1)}
-                          className="p-0.5 hover:text-amber-300 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+                  return (
+                    <div
+                      key={product.id}
+                      className={`group relative bg-white border rounded-[26px] overflow-visible flex flex-col transition duration-200 ${
+                        disabled
+                          ? 'border-[#EFE8DC] opacity-85 bg-[#FFFDF9]'
+                          : 'border-[#EFE8DC] hover:border-amber-300/90 shadow-[0_10px_28px_rgba(45,24,10,0.08)] hover:shadow-[0_16px_36px_rgba(45,24,10,0.13)]'
+                      }`}
+                    >
+                      {/* Top Image Stage (entire card is pure white) */}
+                      {product.image_url ? (
+                        isCutout ? (
+                          <div className="relative -mt-12 px-2.5 pt-1 aspect-[5/4] w-full flex items-center justify-center shrink-0 overflow-visible">
+                            <img
+                              src={product.image_url}
+                              alt={product.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain product-card-img drop-shadow-[0_16px_16px_rgba(45,24,10,0.2)]"
+                            />
+                            {!product.in_stock && !product.is_coming_soon && (
+                              <span className="absolute top-14 right-4 text-[10px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-md bg-stone-900/80 text-white">
+                                {t.soldOutToday}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="relative aspect-[5/4] w-full overflow-hidden rounded-t-[25px] bg-white shrink-0">
+                            <img
+                              src={product.image_url}
+                              alt={product.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover product-card-img"
+                            />
+                            {!product.in_stock && !product.is_coming_soon && (
+                              <span className="absolute top-3 right-3 text-[10px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-md bg-stone-900/80 text-white">
+                                {t.soldOutToday}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      ) : (
+                        <div className="relative aspect-[5/4] w-full rounded-t-[25px] bg-white flex items-center justify-center text-5xl select-none shrink-0">
+                          <span className="group-hover:scale-105 transition-transform duration-200 ease-out drop-shadow-[0_10px_10px_rgba(45,24,10,0.12)]">
+                            {product.emoji}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Card Body (Title -> Badge -> Description -> Price + CTA) */}
+                      <div className="px-5 pb-5 pt-3 flex-1 flex flex-col justify-between gap-4">
+                        <div className="space-y-2.5">
+                          <h3 className="font-black text-[#2D180A] text-lg leading-snug tracking-tight">
+                            {product.name}
+                          </h3>
+
+                          {product.badge && (
+                            <div>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-lg ${
+                                  product.is_coming_soon
+                                    ? 'bg-amber-100/90 text-amber-900'
+                                    : 'bg-[#FDEBD7] text-[#B84316]'
+                                }`}
+                              >
+                                {!product.is_coming_soon && (
+                                  <Flame className="w-3 h-3 fill-[#D85422] text-[#D85422]" />
+                                )}
+                                {product.badge}
+                              </span>
+                            </div>
+                          )}
+
+                          <p className="text-[13px] text-[#5C493C] line-clamp-3 leading-relaxed">
+                            {language === 'tl' && product.description_tl
+                              ? product.description_tl
+                              : product.description}
+                          </p>
+                        </div>
+
+                        {/* Price + Action Button */}
+                        <div className="pt-2 flex items-center justify-between gap-2">
+                          <span className="font-black text-xl text-[#2D180A]">
+                            ₱{product.price}
+                          </span>
+
+                          {product.is_coming_soon ? (
+                            <button
+                              type="button"
+                              onClick={() => setIsWishlistOpen(true)}
+                              className="text-xs font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-3.5 py-2.5 rounded-xl hover:bg-amber-100 cursor-pointer"
+                            >
+                              {t.voteNotify}
+                            </button>
+                          ) : !product.in_stock ? (
+                            <span className="text-xs text-stone-400 font-semibold">
+                              {t.backTomorrow}
+                            </span>
+                          ) : qty === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleProductOrderClick(product)}
+                              className="inline-flex items-center gap-1.5 bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-[0_4px_12px_rgba(207,70,20,0.32)] cursor-pointer transition"
+                            >
+                              <Plus className="w-3.5 h-3.5" /> {t.orderBtn}
+                            </button>
+                          ) : product.category === 'silog' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="text-[11px] font-extrabold text-[#1E5631] bg-[#E9F5EC] border border-[#B7DFC2] px-2.5 py-1.5 rounded-xl">
+                                {qty}x
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleProductOrderClick(product)}
+                                className="inline-flex items-center gap-1 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 text-xs font-extrabold px-3 py-2 rounded-xl cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" /> {t.addMoreBtn}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-2 bg-[#3B1F0E] text-amber-50 rounded-xl px-3 py-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuantityByKey(product.id, -1)
+                                }
+                                className="p-0.5 hover:text-amber-300 cursor-pointer"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="text-xs font-black min-w-4 text-center">
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuantityByKey(product.id, 1)
+                                }
+                                className="p-0.5 hover:text-amber-300 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-100/80 border border-amber-200/70 flex items-center justify-center text-3xl shrink-0">
-                  {product.emoji}
-                </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </section>
+            </section>
+          ))}
+        </div>
       </main>
 
       {/* Sticky Bottom Bayong / Basket Bar */}
       {cartCount > 0 && (
         <div className="fixed bottom-4 inset-x-0 px-4 z-30">
-          <div className="max-w-3xl mx-auto">
+          <div className="max-w-6xl mx-auto">
             <button
               type="button"
               onClick={() => {
@@ -545,10 +847,10 @@ export default function StorefrontClient({
                 </div>
                 <div className="text-left">
                   <p className="text-sm font-extrabold">
-                    Bayong Mo • Libre Hatid sa Unit
+                    {t.basketTitle}
                   </p>
                   <p className="text-[11px] text-amber-200/85">
-                    Sunshine 100 Towers 1, 2 &amp; 3 • COD / GCash / Bank
+                    {t.basketSub}
                   </p>
                 </div>
               </div>
@@ -562,6 +864,320 @@ export default function StorefrontClient({
         </div>
       )}
 
+      {/* First-Time Visit Language Prompt Modal (English / Tagalog) */}
+      {showLanguageModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lang-modal-title"
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+        >
+          <div className="bg-[#FFFDF9] w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl border border-amber-200">
+            <div className="h-2 w-full bg-[repeating-linear-gradient(90deg,#C84B11_0px,#C84B11_24px,#F59E0B_24px,#F59E0B_48px,#1E5631_48px,#1E5631_72px)]" />
+            <div className="p-6 text-center space-y-5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white mx-auto flex items-center justify-center shadow-sm ring-4 ring-amber-100">
+                <Languages className="w-6 h-6" />
+              </div>
+
+              <div className="space-y-1">
+                <h2
+                  id="lang-modal-title"
+                  className="font-black text-xl text-[#2D180A] tracking-tight"
+                >
+                  Welcome! / Magandang Araw!
+                </h2>
+                <p className="text-xs text-[#78533A]">
+                  Choose your preferred language • Piliin ang wika
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => selectLanguage('en')}
+                  className="w-full bg-white hover:bg-amber-50 border-2 border-amber-200 hover:border-[#C84B11] rounded-2xl px-4 py-3.5 text-left flex items-center justify-between transition cursor-pointer"
+                >
+                  <div>
+                    <p className="font-black text-sm text-[#2D180A]">English</p>
+                    <p className="text-xs text-[#78533A]">
+                      Browse menu &amp; order in English
+                    </p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#C84B11] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectLanguage('tl')}
+                  className="w-full bg-[#3B1F0E] hover:bg-[#2D180A] border-2 border-[#3B1F0E] rounded-2xl px-4 py-3.5 text-left flex items-center justify-between transition cursor-pointer"
+                >
+                  <div>
+                    <p className="font-black text-sm text-[#FFF8EC]">Tagalog</p>
+                    <p className="text-xs text-amber-200/85">
+                      Tingnan ang menu at umorder sa Tagalog
+                    </p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-amber-300 shrink-0" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#9C7254]">
+                You can switch anytime using the <strong>EN / TL</strong> toggle in the header.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Silog Options Modal (Egg & Rice Choice) */}
+      {customizingProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="bg-[#FFFDF9] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[90vh] overflow-y-auto p-5 space-y-4 border border-amber-200">
+            <div className="flex items-start justify-between gap-3 border-b border-amber-200/70 pb-3">
+              <div className="flex items-center gap-3">
+                {customizingProduct.image_url ? (
+                  <img
+                    src={customizingProduct.image_url}
+                    alt={customizingProduct.name}
+                    className="w-14 h-14 rounded-2xl object-cover border border-amber-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-2xl bg-amber-100/80 border border-amber-200 flex items-center justify-center text-2xl shrink-0">
+                    {customizingProduct.emoji}
+                  </div>
+                )}
+                <div>
+                  <h2 className="font-black text-base text-[#2D180A]">
+                    {customizingProduct.name}
+                  </h2>
+                  <p className="text-xs text-[#78533A]">
+                    {t.customizeTitle} • ₱{customizingProduct.price}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomizingProduct(null)}
+                className="p-1.5 rounded-full bg-amber-100 text-[#5C3A21] hover:bg-amber-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSilogOptions} className="space-y-4">
+              {/* Choice of Egg */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
+                    {t.eggChoiceLabel}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
+                    {t.requiredBadge}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  {EGG_OPTIONS.map((opt) => {
+                    const active = selectedEgg === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSelectedEgg(opt.id)}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              active
+                                ? 'border-amber-300 bg-amber-400 text-[#2D180A]'
+                                : 'border-amber-300'
+                            }`}
+                          >
+                            {active && <Check className="w-2.5 h-2.5" />}
+                          </span>
+                          <span>{opt.label[language]}</span>
+                        </span>
+                        {opt.extraPrice > 0 && (
+                          <span
+                            className={`font-black ${
+                              active ? 'text-amber-300' : 'text-[#C84B11]'
+                            }`}
+                          >
+                            +₱{opt.extraPrice}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Choice of Rice */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
+                    {t.riceChoiceLabel}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
+                    {t.requiredBadge}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {RICE_OPTIONS.map((opt) => {
+                    const active = selectedRice === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSelectedRice(opt.id)}
+                        className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          active
+                            ? 'bg-[#C84B11] text-white border-[#C84B11]'
+                            : 'bg-white text-[#5C3A21] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        {active && <Check className="w-3.5 h-3.5" />}
+                        <span>{opt.label[language]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Extra Egg (+₱25, excludes Tamagoyaki) */}
+              <div className="space-y-2 pt-1 border-t border-amber-200/60">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
+                    {t.extraEggLabel}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-[#78533A]">
+                    {t.optionalBadge}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {EXTRA_EGG_OPTIONS.map((opt) => {
+                    const active = selectedExtraEgg === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedExtraEgg(active ? null : opt.id)
+                        }
+                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label[language]}</span>
+                        <span
+                          className={`shrink-0 font-black ${
+                            active ? 'text-amber-300' : 'text-[#C84B11]'
+                          }`}
+                        >
+                          +₱{opt.extraPrice}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Extra Rice (Plain +₱35 / Garlic +₱45) */}
+              <div className="space-y-2 pt-1 border-t border-amber-200/60">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21]">
+                    {t.extraRiceLabel}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-[#78533A]">
+                    {t.optionalBadge}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {EXTRA_RICE_OPTIONS.map((opt) => {
+                    const active = selectedExtraRice === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedExtraRice(active ? null : opt.id)
+                        }
+                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-1 text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#2D180A] border-amber-200 hover:bg-amber-50'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label[language]}</span>
+                        <span
+                          className={`shrink-0 font-black ${
+                            active ? 'text-amber-300' : 'text-[#C84B11]'
+                          }`}
+                        >
+                          +₱{opt.extraPrice}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Quantity & Confirm */}
+              <div className="flex items-center justify-between pt-2 border-t border-amber-200/70 gap-3">
+                <div className="inline-flex items-center gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
+                    className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="text-sm font-black min-w-5 text-center text-[#2D180A]">
+                    {customQty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCustomQty((q) => q + 1)}
+                    className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!selectedEgg || !selectedRice}
+                  className="flex-1 bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black py-3 px-4 rounded-2xl text-sm shadow-sm cursor-pointer"
+                >
+                  {selectedEgg && selectedRice
+                    ? t.addToBasket(
+                        (customizingProduct.price +
+                          getSilogExtraPrice({
+                            egg: selectedEgg,
+                            rice: selectedRice,
+                            extraEgg: selectedExtraEgg,
+                            extraRice: selectedExtraRice,
+                          })) *
+                          customQty
+                      )
+                    : t.selectOptionsHint}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Sunshine 100 Condo Checkout Modal */}
       {isCheckoutOpen && (
         <div className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -570,11 +1186,13 @@ export default function StorefrontClient({
               <div>
                 <h2 className="font-black text-lg text-[#2D180A]">
                   {confirmedOrder
-                    ? 'Salamat, Kapitbahay! Nakapila na sa Kusina'
-                    : 'Hatid sa Unit • Sunshine 100'}
+                    ? confirmedOrder.isToPay
+                      ? t.checkoutToPayTitle
+                      : t.checkoutConfirmedTitle
+                    : t.checkoutTitle}
                 </h2>
                 <p className="text-xs text-[#1E5631] font-bold">
-                  🛵 Free Door-to-Door Condo Delivery • Pioneer St.
+                  {t.checkoutSubtitle}
                 </p>
               </div>
               <button
@@ -588,26 +1206,54 @@ export default function StorefrontClient({
 
             {confirmedOrder ? (
               <div className="space-y-4 py-2">
-                <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-4 text-center space-y-1">
-                  <div className="w-10 h-10 rounded-full bg-[#1E5631] text-white mx-auto flex items-center justify-center">
-                    <Check className="w-5 h-5" />
+                {confirmedOrder.isToPay ? (
+                  <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-full bg-amber-500 text-white mx-auto flex items-center justify-center">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <span className="inline-block text-[11px] font-black uppercase tracking-wide bg-amber-200 text-[#3B1F0E] px-2.5 py-0.5 rounded-full">
+                      {t.orderToPayBadge}
+                    </span>
+                    <p className="text-2xl font-black text-[#2D180A]">
+                      {confirmedOrder.orderCode}
+                    </p>
+                    <p className="text-xs text-[#4A2B16] leading-relaxed font-medium">
+                      {t.orderToPayReminder}
+                    </p>
                   </div>
-                  <p className="text-xs font-bold text-[#1E5631] uppercase">
-                    Almusal Order Code
-                  </p>
-                  <p className="text-2xl font-black text-[#2D180A]">
-                    {confirmedOrder.orderCode}
-                  </p>
-                  <p className="text-xs text-[#4A2B16]">
-                    Mainit pang ihahatid sa pinto ng unit mo in{' '}
-                    <strong>15–20 mins</strong>!
-                  </p>
-                </div>
+                ) : (
+                  <div className="bg-[#E9F5EC] border border-[#B7DFC2] rounded-2xl p-4 text-center space-y-1">
+                    <div className="w-10 h-10 rounded-full bg-[#1E5631] text-white mx-auto flex items-center justify-center">
+                      <Check className="w-5 h-5" />
+                    </div>
+                    <p className="text-xs font-bold text-[#1E5631] uppercase">
+                      {t.orderCodeLabel}
+                    </p>
+                    <p className="text-2xl font-black text-[#2D180A]">
+                      {confirmedOrder.orderCode}
+                    </p>
+                    <p className="text-xs text-[#4A2B16]">
+                      {t.orderEtaPrefix} <strong>{t.orderEtaTime}</strong>
+                      {t.orderEtaSuffix}
+                    </p>
+                  </div>
+                )}
+
+                {profile && !profile.phone_verified && (
+                  <OtpVerifyBox
+                    language={language}
+                    onVerified={() =>
+                      setProfile((prev) =>
+                        prev ? { ...prev, phone_verified: true } : prev
+                      )
+                    }
+                  />
+                )}
 
                 <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-bold text-[#5C3A21]">
-                      Resibo / Order Slip (Optional i-send sa Viber)
+                      {t.orderSlipTitle}
                     </span>
                     <button
                       type="button"
@@ -618,11 +1264,11 @@ export default function StorefrontClient({
                     >
                       {copiedField === 'slip' ? (
                         <>
-                          <Check className="w-3.5 h-3.5" /> Nakopya!
+                          <Check className="w-3.5 h-3.5" /> {t.copied}
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5" /> Copy Slip
+                          <Copy className="w-3.5 h-3.5" /> {t.copySlip}
                         </>
                       )}
                     </button>
@@ -631,80 +1277,169 @@ export default function StorefrontClient({
                     {confirmedOrder.summaryText}
                   </pre>
                   <p className="text-[11px] text-[#78533A] mt-2">
-                    Sinag S100 Viber / SMS:{' '}
+                    {t.viberLabel}{' '}
                     <strong>{paymentConfig.viberNumber}</strong>
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmedOrder(null);
-                    setIsCheckoutOpen(false);
-                  }}
-                  className="w-full bg-[#3B1F0E] text-amber-50 font-extrabold py-3 rounded-2xl text-sm cursor-pointer"
-                >
-                  Balik sa Almusal Menu
-                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Link
+                    href="/orders"
+                    onClick={() => {
+                      setConfirmedOrder(null);
+                      setIsCheckoutOpen(false);
+                    }}
+                    className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-extrabold py-3 rounded-2xl text-sm text-center"
+                  >
+                    {t.viewMyOrdersBtn}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmedOrder(null);
+                      setIsCheckoutOpen(false);
+                    }}
+                    className="w-full bg-[#3B1F0E] text-amber-50 font-extrabold py-3 rounded-2xl text-sm cursor-pointer"
+                  >
+                    {t.backToMenu}
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handlePlaceOrder} className="space-y-4">
                 {/* Bayong Summary */}
-                <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-3.5 space-y-2">
-                  {cart.map((item) => (
-                    <div
-                      key={item.product.id}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span>{item.product.emoji}</span>
-                        <span className="font-semibold text-[#2D180A]">
-                          {item.quantity}x {item.product.name}
-                        </span>
+                <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-3.5 space-y-2.5">
+                  {cart.map((item) => {
+                    const optionSummary = formatOrderItemOptions(
+                      item.options,
+                      language
+                    );
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-start justify-between gap-2 text-sm"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          <span>{item.product.emoji}</span>
+                          <div className="min-w-0">
+                            <span className="font-semibold text-[#2D180A]">
+                              {item.quantity}x {item.product.name}
+                            </span>
+                            {optionSummary && (
+                              <p className="text-[11px] text-[#78533A]">
+                                {optionSummary}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-extrabold text-[#2D180A]">
+                            ₱{item.unitPrice * item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantityByKey(item.key, -1)}
+                            className="text-xs text-[#9C7254] hover:text-red-600 px-1 font-bold cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantityByKey(item.key, 1)}
+                            className="text-xs text-[#9C7254] hover:text-[#1E5631] px-1 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-[#2D180A]">
-                          ₱{item.product.price * item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(item.product.id, -1)}
-                          className="text-xs text-[#9C7254] hover:text-red-600 px-1 font-bold"
-                        >
-                          −
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   <div className="border-t border-amber-200 pt-2 flex items-center justify-between text-xs text-[#1E5631] font-bold">
-                    <span>Sunshine 100 Unit-to-Unit Hatid</span>
-                    <span>LIBRE (₱0)</span>
+                    <span>{t.unitDeliveryLabel}</span>
+                    <span>{t.freeLabel}</span>
                   </div>
                   <div className="flex items-center justify-between text-base font-black text-[#2D180A]">
-                    <span>Kabuuan (Total)</span>
+                    <span>{t.totalLabel}</span>
                     <span>₱{cartSubtotal}</span>
                   </div>
                 </div>
 
+                {/* First-Time Checkout Account Prompt (when not logged in) */}
+                {!isLoggedIn && isSupabaseConnected && (
+                  <div className="bg-amber-50/70 border border-amber-300/80 rounded-2xl p-3.5 space-y-2.5">
+                    <label className="text-xs font-extrabold uppercase tracking-wider text-[#5C3A21] block">
+                      {t.accountSectionLabel}
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCheckoutAuthMode('signup')}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold border cursor-pointer ${
+                          checkoutAuthMode === 'signup'
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#5C3A21] border-amber-200'
+                        }`}
+                      >
+                        {t.createAccountTab}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCheckoutAuthMode('login')}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold border cursor-pointer ${
+                          checkoutAuthMode === 'login'
+                            ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
+                            : 'bg-white text-[#5C3A21] border-amber-200'
+                        }`}
+                      >
+                        {t.returningLoginTab}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={checkoutUsername}
+                        onChange={(e) => setCheckoutUsername(e.target.value)}
+                        placeholder={t.usernamePlaceholder}
+                        className="bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={checkoutPassword}
+                        onChange={(e) => setCheckoutPassword(e.target.value)}
+                        placeholder={t.passwordPlaceholder}
+                        className="bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#78533A] leading-snug">
+                      {checkoutAuthMode === 'signup'
+                        ? t.accountSignupHint
+                        : t.accountLoginHint}
+                    </p>
+                  </div>
+                )}
+
                 {/* Tower & Unit Selector */}
                 <div className="space-y-2.5">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
-                    <Building2 className="w-3.5 h-3.5" /> Sunshine 100 Tower &amp; Unit
+                    <Building2 className="w-3.5 h-3.5" /> {t.towerUnitLabel}
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['Tower 1', 'Tower 2', 'Tower 3'] as SunshineTower[]).map(
-                      (t) => (
+                      (towerOption) => (
                         <button
-                          key={t}
+                          key={towerOption}
                           type="button"
-                          onClick={() => setTower(t)}
+                          onClick={() => setTower(towerOption)}
                           className={`py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                            tower === t
+                            tower === towerOption
                               ? 'bg-[#C84B11] text-white border-[#C84B11]'
                               : 'bg-white text-[#5C3A21] border-amber-200'
                           }`}
                         >
-                          {t}
+                          {towerOption}
                         </button>
                       )
                     )}
@@ -716,7 +1451,7 @@ export default function StorefrontClient({
                       required
                       value={unitNumber}
                       onChange={(e) => setUnitNumber(e.target.value)}
-                      placeholder="Unit # (hal. 1812)"
+                      placeholder={t.unitPlaceholder}
                       className="bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
                     />
                     <input
@@ -724,48 +1459,53 @@ export default function StorefrontClient({
                       required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Pangalan / Nickname"
+                      placeholder={t.namePlaceholder}
                       className="bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
                     />
                   </div>
 
-                  <input
-                    type="tel"
-                    required
-                    value={contactNumber}
-                    onChange={(e) => setContactNumber(e.target.value)}
-                    placeholder="Mobile / Viber # (0917...)"
-                    className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
-                  />
+                  <div className="space-y-1">
+                    <input
+                      type="tel"
+                      required
+                      value={contactNumber}
+                      onChange={(e) => setContactNumber(e.target.value)}
+                      placeholder={t.contactPlaceholder}
+                      className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2.5 text-sm"
+                    />
+                    <p className="text-[11px] text-[#78533A] px-1">
+                      {t.contactCallNote}
+                    </p>
+                  </div>
                 </div>
 
-                {/* Door Drop-off Preference */}
+                {/* Drop-off Preference */}
                 <div className="space-y-2">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
-                    <DoorOpen className="w-3.5 h-3.5" /> Paano Ihahatid sa Pinto?
+                    <DoorOpen className="w-3.5 h-3.5" /> {t.dropoffLabel}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setDropoff('hand_to_me')}
+                      onClick={() => setDropoff('unit_door')}
                       className={`py-2 px-3 rounded-xl text-xs font-bold border text-left cursor-pointer ${
-                        dropoff === 'hand_to_me'
+                        dropoff === 'unit_door'
                           ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
                           : 'bg-white text-[#5C3A21] border-amber-200'
                       }`}
                     >
-                      👋 Kumatok / Iabot sa akin
+                      {t.dropoffUnit}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDropoff('leave_at_door')}
+                      onClick={() => setDropoff('lobby')}
                       className={`py-2 px-3 rounded-xl text-xs font-bold border text-left cursor-pointer ${
-                        dropoff === 'leave_at_door'
+                        dropoff === 'lobby'
                           ? 'bg-[#3B1F0E] text-amber-50 border-[#3B1F0E]'
                           : 'bg-white text-[#5C3A21] border-amber-200'
                       }`}
                     >
-                      🤫 Iwan lang sa pinto
+                      {t.dropoffLobby}
                     </button>
                   </div>
                 </div>
@@ -773,10 +1513,10 @@ export default function StorefrontClient({
                 {/* Quick Silog / Kusina Preferences */}
                 <div className="space-y-2">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A]">
-                    🍳 Kusina Request (One-tap)
+                    {t.kitchenRequestLabel}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_SILOG_REQUESTS.map((chip) => {
+                    {t.quickRequests.map((chip) => {
                       const active = notes.includes(chip);
                       return (
                         <button
@@ -799,7 +1539,7 @@ export default function StorefrontClient({
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Iba pang bilin (hal. bawas tamis sa barako, dagdag suka)"
+                    placeholder={t.notesPlaceholder}
                     className="w-full bg-white border border-amber-200 rounded-xl px-3 py-2 text-xs"
                   />
                 </div>
@@ -807,7 +1547,7 @@ export default function StorefrontClient({
                 {/* Payment Channel Selector */}
                 <div className="space-y-2.5">
                   <label className="text-xs font-extrabold uppercase tracking-wider text-[#78533A] flex items-center gap-1">
-                    <Wallet className="w-3.5 h-3.5" /> Paraan ng Bayad
+                    <Wallet className="w-3.5 h-3.5" /> {t.paymentMethodLabel}
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
@@ -833,7 +1573,7 @@ export default function StorefrontClient({
                   {paymentMethod === 'cod' && (
                     <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3 space-y-2">
                       <p className="text-xs text-[#5C3A21] font-semibold">
-                        Magkano ang perang ibabayad para may handang panukli?
+                        {t.codPrompt}
                       </p>
                       <div className="flex items-center gap-2 flex-wrap">
                         {['', '500', '1000'].map((bill) => (
@@ -847,15 +1587,18 @@ export default function StorefrontClient({
                                 : 'bg-white text-[#5C3A21] border-amber-200'
                             }`}
                           >
-                            {bill ? `May ₱${bill} bill` : 'Sakto / Exact Cash'}
+                            {bill ? t.codBill(bill) : t.codExact}
                           </button>
                         ))}
                       </div>
+                      <p className="text-[11px] text-[#78533A]">
+                        {t.codTransferNote}
+                      </p>
                     </div>
                   )}
 
                   {paymentMethod === 'gcash' && (
-                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2 text-xs">
+                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2.5 text-xs">
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="font-extrabold text-sky-950">
@@ -872,27 +1615,46 @@ export default function StorefrontClient({
                         >
                           {copiedField === 'gcash' ? (
                             <>
-                              <Check className="w-3 h-3" /> Copied
+                              <Check className="w-3 h-3" /> {t.copied}
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3" /> Copy #
+                              <Copy className="w-3 h-3" /> {t.copyNumber}
                             </>
                           )}
                         </button>
                       </div>
-                      <input
-                        type="text"
-                        value={paymentReference}
-                        onChange={(e) => setPaymentReference(e.target.value)}
-                        placeholder="Last 4 digits ng GCash Ref # (o send sa Viber)"
-                        className="w-full bg-white border border-sky-200 rounded-lg px-3 py-2 text-xs"
-                      />
+                      {!payLater && (
+                        <input
+                          type="text"
+                          required
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                          placeholder={t.gcashRefPlaceholder}
+                          className="w-full bg-white border border-sky-200 rounded-lg px-3 py-2 text-xs"
+                        />
+                      )}
+                      <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                        <input
+                          type="checkbox"
+                          checked={payLater}
+                          onChange={(e) => setPayLater(e.target.checked)}
+                          className="mt-0.5 rounded border-sky-300 accent-[#C84B11]"
+                        />
+                        <div>
+                          <span className="font-bold text-sky-950 block">
+                            {t.payLaterLabel}
+                          </span>
+                          <span className="text-[11px] text-sky-800/90">
+                            {t.payLaterHint}
+                          </span>
+                        </div>
+                      </label>
                     </div>
                   )}
 
                   {paymentMethod === 'bank_transfer' && (
-                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2 text-xs">
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-extrabold text-indigo-950">
                           {paymentConfig.bankDetails}
@@ -906,22 +1668,41 @@ export default function StorefrontClient({
                         >
                           {copiedField === 'bank' ? (
                             <>
-                              <Check className="w-3 h-3" /> Copied
+                              <Check className="w-3 h-3" /> {t.copied}
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3" /> Copy
+                              <Copy className="w-3 h-3" /> {t.copy}
                             </>
                           )}
                         </button>
                       </div>
-                      <input
-                        type="text"
-                        value={paymentReference}
-                        onChange={(e) => setPaymentReference(e.target.value)}
-                        placeholder="InstaPay Ref # (o send screenshot sa Viber)"
-                        className="w-full bg-white border border-indigo-200 rounded-lg px-3 py-2 text-xs"
-                      />
+                      {!payLater && (
+                        <input
+                          type="text"
+                          required
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                          placeholder={t.bankRefPlaceholder}
+                          className="w-full bg-white border border-indigo-200 rounded-lg px-3 py-2 text-xs"
+                        />
+                      )}
+                      <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                        <input
+                          type="checkbox"
+                          checked={payLater}
+                          onChange={(e) => setPayLater(e.target.checked)}
+                          className="mt-0.5 rounded border-indigo-300 accent-[#C84B11]"
+                        />
+                        <div>
+                          <span className="font-bold text-indigo-950 block">
+                            {t.payLaterLabel}
+                          </span>
+                          <span className="text-[11px] text-indigo-800/90">
+                            {t.payLaterHint}
+                          </span>
+                        </div>
+                      </label>
                     </div>
                   )}
                 </div>
@@ -938,13 +1719,32 @@ export default function StorefrontClient({
                   className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isPending
-                    ? 'Pinapadala na sa Kusina...'
-                    : `I-order na ang Almusal • ₱${cartSubtotal}`}
+                    ? t.submittingOrder
+                    : t.submitOrder(cartSubtotal)}
                 </button>
               </form>
             )}
           </div>
         </div>
+      )}
+
+      {/* Customer Login Modal */}
+      {isLoginOpen && (
+        <CustomerLoginModal
+          language={language}
+          onClose={() => setIsLoginOpen(false)}
+          onLoggedIn={(nextProfile, nextOrders) => {
+            setIsLoggedIn(true);
+            setProfile(nextProfile);
+            setMyOrders(nextOrders);
+            if (nextProfile) {
+              setCustomerName(nextProfile.full_name || '');
+              setTower(nextProfile.tower || 'Tower 1');
+              setUnitNumber(nextProfile.unit_number || '');
+              setContactNumber(nextProfile.contact_number || '');
+            }
+          }}
+        />
       )}
 
       {/* Sari-Sari Tindahan Neighbor Wishlist Modal */}
@@ -954,10 +1754,10 @@ export default function StorefrontClient({
             <div className="flex items-center justify-between border-b border-amber-200/70 pb-3">
               <div>
                 <h2 className="font-black text-lg text-[#2D180A]">
-                  🏪 Tindahan Wishlist ng Kapitbahay
+                  {t.wishlistTitle}
                 </h2>
                 <p className="text-xs text-[#78533A]">
-                  Iboto o i-request ang sari-sari items na gusto mong ma-stock sa Sunshine 100
+                  {t.wishlistSubtitle}
                 </p>
               </div>
               <button
@@ -984,7 +1784,7 @@ export default function StorefrontClient({
                   type="text"
                   value={newWishItem}
                   onChange={(e) => setNewWishItem(e.target.value)}
-                  placeholder="Hal. Toyo/suka, SkyFlakes, Yakult, mantika..."
+                  placeholder={t.wishlistPlaceholder}
                   className="flex-1 bg-white border border-amber-200 rounded-xl px-3 py-2 text-sm"
                 />
               </div>
@@ -992,7 +1792,7 @@ export default function StorefrontClient({
                 type="submit"
                 className="w-full bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-100 font-extrabold py-2.5 rounded-xl text-xs cursor-pointer"
               >
-                + Idagdag sa Listahan ng Tindahan
+                {t.wishlistSubmit}
               </button>
             </form>
 
@@ -1009,7 +1809,7 @@ export default function StorefrontClient({
                         {item.item_name}
                       </p>
                       <p className="text-[11px] text-[#78533A]">
-                        Request mula sa {item.requested_by_tower}
+                        {t.wishlistRequestedFrom(item.requested_by_tower)}
                       </p>
                     </div>
                     <button
@@ -1031,6 +1831,7 @@ export default function StorefrontClient({
           </div>
         </div>
       )}
+      <LiveChatWidget language={language} liftForCartBar={cartCount > 0} />
     </div>
   );
 }
