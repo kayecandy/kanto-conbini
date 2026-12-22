@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { getSupabaseEnv } from '@/lib/supabase/env';
 import { Language, STOREFRONT_COPY } from '@/lib/i18n';
 import { FloatingInput } from '@/components/FloatingField';
+import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
 
 const CHAT_STORAGE_KEY = 'sinag_s100_live_chat_v1';
 const CHAT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -28,6 +29,13 @@ function generateChannelId(): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function generateMessageId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${generateChannelId()}`;
 }
 
 function loadValidSession(): StoredChatSession {
@@ -93,6 +101,7 @@ export default function LiveChatWidget({
   const { isConfigured } = getSupabaseEnv();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [channelId, setChannelId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [expiresAt, setExpiresAt] = useState<number>(0);
@@ -101,10 +110,52 @@ export default function LiveChatWidget({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [chatDragY, setChatDragY] = useState(0);
+  const [chatSwipePhase, setChatSwipePhase] = useState<
+    'entering' | 'idle' | 'dragging' | 'exiting'
+  >('idle');
 
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const chatTouchRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    locked: 'none' | 'vertical' | 'scroll';
+    canPullDown: boolean;
+  } | null>(null);
+  const chatCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const checkMobile = () => setIsMobileViewport(window.innerWidth < 640);
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => {
+      window.removeEventListener('resize', checkMobile);
+      if (chatCloseTimerRef.current) clearTimeout(chatCloseTimerRef.current);
+    };
+  }, []);
+
+  useLockBodyScroll(isOpen && isMobileViewport);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setChatDragY(0);
+      setChatSwipePhase('idle');
+      return;
+    }
+    let raf2: number | null = null;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setChatSwipePhase('idle');
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2 !== null) cancelAnimationFrame(raf2);
+    };
+  }, [isOpen]);
 
   // Hydrate 24h-expiring localStorage session on mount
   useEffect(() => {
@@ -121,6 +172,7 @@ export default function LiveChatWidget({
     if (openTrigger.orderCode) {
       setOrderContext(openTrigger.orderCode);
     }
+    setChatSwipePhase('entering');
     setIsOpen(true);
     setUnreadCount(0);
   }, [openTrigger]);
@@ -160,7 +212,7 @@ export default function LiveChatWidget({
       .on('broadcast', { event: 'seller_reply' }, ({ payload }) => {
         if (!payload || typeof payload.body !== 'string') return;
         const incoming: ChatMessage = {
-          id: String(payload.id || crypto.randomUUID()),
+          id: String(payload.id || generateMessageId()),
           sender: 'seller',
           body: payload.body,
           createdAt: String(payload.createdAt || new Date().toISOString()),
@@ -192,7 +244,7 @@ export default function LiveChatWidget({
     setDraft('');
 
     const localMsg: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: generateMessageId(),
       sender: 'customer',
       body: text,
       orderCode: orderContext,
@@ -238,6 +290,118 @@ export default function LiveChatWidget({
     saveSession(fresh);
   }
 
+  function openChatAnimated() {
+    setChatDragY(0);
+    setChatSwipePhase('entering');
+    setIsOpen(true);
+    setUnreadCount(0);
+  }
+
+  function closeChatAnimated() {
+    if (chatSwipePhase === 'exiting') return;
+    setChatSwipePhase('exiting');
+    if (chatCloseTimerRef.current) clearTimeout(chatCloseTimerRef.current);
+    chatCloseTimerRef.current = setTimeout(() => {
+      setIsOpen(false);
+      setChatDragY(0);
+      setChatSwipePhase('idle');
+    }, 220);
+  }
+
+  function handleChatTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length !== 1 || chatSwipePhase === 'exiting') return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('input, textarea, select')) return;
+    const isHeader = Boolean(target?.closest('[data-chat-header]'));
+    const messagesAtTop = !scrollRef.current || scrollRef.current.scrollTop <= 2;
+    const touch = e.touches[0];
+    chatTouchRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      locked: 'none',
+      canPullDown: isHeader || messagesAtTop,
+    };
+  }
+
+  function handleChatTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    const start = chatTouchRef.current;
+    if (!start || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    if (start.locked === 'none') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (dy > 0 && Math.abs(dy) >= Math.abs(dx) && start.canPullDown) {
+        start.locked = 'vertical';
+        setChatSwipePhase('dragging');
+      } else {
+        start.locked = 'scroll';
+        return;
+      }
+    }
+
+    if (start.locked === 'vertical') {
+      setChatDragY(Math.max(0, Math.min(280, dy)));
+    }
+  }
+
+  function handleChatTouchEnd() {
+    const start = chatTouchRef.current;
+    if (!start) return;
+
+    if (start.locked === 'vertical') {
+      const elapsed = Math.max(1, Date.now() - start.time);
+      const velocity = chatDragY / elapsed;
+      if (chatDragY >= 64 || (chatDragY >= 30 && velocity >= 0.42)) {
+        closeChatAnimated();
+        chatTouchRef.current = null;
+        return;
+      }
+    }
+
+    chatTouchRef.current = null;
+    setChatDragY(0);
+    setChatSwipePhase('idle');
+  }
+
+  function handleChatTouchCancel() {
+    chatTouchRef.current = null;
+    setChatDragY(0);
+    setChatSwipePhase('idle');
+  }
+
+  const chatDrawerStyle: React.CSSProperties = (() => {
+    if (chatSwipePhase === 'entering') {
+      return {
+        transform: 'translate3d(0, 100%, 0)',
+        transition: 'none',
+        willChange: 'transform',
+      };
+    }
+
+    if (chatSwipePhase === 'dragging') {
+      return {
+        transform: `translate3d(0, ${chatDragY * 0.85}px, 0)`,
+        transition: 'none',
+        willChange: 'transform',
+      };
+    }
+
+    if (chatSwipePhase === 'exiting') {
+      return {
+        transform: 'translate3d(0, 110%, 0)',
+        transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+        willChange: 'transform',
+      };
+    }
+
+    return {
+      transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+    };
+  })();
+
   if (!isConfigured) return null;
 
   return (
@@ -248,10 +412,7 @@ export default function LiveChatWidget({
           return (
             <button
               type="button"
-              onClick={() => {
-                setIsOpen(true);
-                setUnreadCount(0);
-              }}
+              onClick={openChatAnimated}
               className="pointer-events-auto shrink-0 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer"
             >
               <MessageCircle className="w-4 h-4 text-amber-400" />
@@ -281,10 +442,7 @@ export default function LiveChatWidget({
         return (
           <button
             type="button"
-            onClick={() => {
-              setIsOpen(true);
-              setUnreadCount(0);
-            }}
+            onClick={openChatAnimated}
             className={`pointer-events-auto fixed right-4 z-40 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer ${bottomPositionClass}`}
           >
             <MessageCircle className="w-4 h-4 text-amber-400" />
@@ -298,56 +456,74 @@ export default function LiveChatWidget({
         );
       })()}
 
-      {/* Live Chat Drawer */}
+      {/* Live Chat Drawer (slide-up/slide-down + swipe down to exit) */}
       {isOpen && (
         <div
           role="dialog"
           aria-label={t.chatTitle}
-          className="pointer-events-auto fixed bottom-3 right-3 left-3 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75dvh]"
+          onTouchStart={handleChatTouchStart}
+          onTouchMove={handleChatTouchMove}
+          onTouchEnd={handleChatTouchEnd}
+          onTouchCancel={handleChatTouchCancel}
+          style={chatDrawerStyle}
+          className="pointer-events-auto fixed bottom-3 right-3 left-3 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col min-h-[55dvh] sm:min-h-0 max-h-[82dvh] sm:max-h-[75dvh]"
         >
-          {/* Header */}
-          <div className="bg-[#3B1F0E] text-[#FFF8EC] px-4 py-3 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <h3 className="font-black text-sm truncate">{t.chatTitle}</h3>
-              </div>
-              <p className="text-[11px] text-amber-200/85 truncate">
-                {t.chatSubtitle}
-              </p>
+          {/* Header + Mobile Drag Handle */}
+          <div
+            data-chat-header
+            className="bg-[#3B1F0E] text-[#FFF8EC] shrink-0"
+          >
+            <div
+              aria-hidden="true"
+              className="flex sm:hidden justify-center pt-2 -mb-1"
+            >
+              <span className="w-10 h-1 rounded-full bg-amber-200/40" />
             </div>
+            <div className="px-4 py-3.5 sm:py-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <h3 className="font-black text-base sm:text-sm truncate">
+                    {t.chatTitle}
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-[11px] text-amber-200/85 truncate">
+                  {t.chatSubtitle}
+                </p>
+              </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {messages.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearChat}
+                    title={t.chatClearBtn}
+                    className="p-2 sm:p-1.5 rounded-full text-amber-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleClearChat}
-                  title={t.chatClearBtn}
-                  className="p-1.5 rounded-full text-amber-200 hover:bg-white/10 cursor-pointer"
+                  onClick={closeChatAnimated}
+                  className="p-2 sm:p-1.5 rounded-full text-amber-100 hover:bg-white/10 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <X className="w-5 h-5 sm:w-4 sm:h-4" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-full text-amber-100 hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              </div>
             </div>
           </div>
 
           {/* Active Order Context Pill */}
           {orderContext && (
-            <div className="bg-amber-100/90 border-b border-amber-200 px-3.5 py-1.5 flex items-center justify-between text-[11px] font-bold text-[#5C3A21]">
+            <div className="bg-amber-100/90 border-b border-amber-200 px-4 sm:px-3.5 py-2 sm:py-1.5 flex items-center justify-between text-xs sm:text-[11px] font-bold text-[#5C3A21] shrink-0">
               <span>🧾 {t.chatRegarding(orderContext)}</span>
               <button
                 type="button"
                 onClick={() => setOrderContext(null)}
                 className="text-[#9C7254] hover:text-[#2D180A] cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
@@ -355,9 +531,9 @@ export default function LiveChatWidget({
           {/* Messages */}
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-[#FFFAF0]"
+            className="flex-1 overflow-y-auto p-4 sm:p-3.5 space-y-3 sm:space-y-2.5 bg-[#FFFAF0]"
           >
-            <div className="bg-white border border-amber-200/80 rounded-2xl rounded-tl-sm px-3 py-2 text-xs text-[#4A2B16] max-w-[85%] shadow-2xs">
+            <div className="bg-white border border-amber-200/80 rounded-2xl rounded-tl-sm px-4 py-2.5 sm:px-3.5 sm:py-2 text-[15px] sm:text-sm leading-relaxed text-[#4A2B16] max-w-[88%] sm:max-w-[85%] shadow-2xs">
               {t.chatWelcome}
             </div>
 
@@ -371,12 +547,12 @@ export default function LiveChatWidget({
                   }`}
                 >
                   {m.orderCode && isCustomer && (
-                    <span className="text-[10px] font-bold text-[#9C7254] mb-0.5 px-1">
+                    <span className="text-xs sm:text-[11px] font-bold text-[#9C7254] mb-0.5 px-1">
                       #{m.orderCode}
                     </span>
                   )}
                   <div
-                    className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed max-w-[85%] whitespace-pre-wrap ${
+                    className={`rounded-2xl px-4 py-2.5 sm:px-3.5 sm:py-2 text-[15px] sm:text-sm leading-relaxed max-w-[88%] sm:max-w-[85%] whitespace-pre-wrap ${
                       isCustomer
                         ? 'bg-[#D85422] text-white rounded-br-sm'
                         : 'bg-white border border-amber-200 text-[#2D180A] rounded-bl-sm shadow-2xs'
@@ -390,7 +566,7 @@ export default function LiveChatWidget({
           </div>
 
           {error && (
-            <p className="text-[11px] text-red-700 bg-red-50 border-t border-red-200 px-3.5 py-1.5">
+            <p className="text-xs text-red-700 bg-red-50 border-t border-red-200 px-4 sm:px-3.5 py-2 sm:py-1.5 shrink-0">
               {error}
             </p>
           )}
@@ -398,11 +574,10 @@ export default function LiveChatWidget({
           {/* Input */}
           <form
             onSubmit={handleSend}
-            className="p-2.5 bg-white border-t border-amber-200 flex items-center gap-2"
+            className="p-3 sm:p-2.5 bg-white border-t border-amber-200 flex items-center gap-2 shrink-0"
           >
             <FloatingInput
               type="text"
-              compact
               containerClassName="flex-1"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -413,10 +588,10 @@ export default function LiveChatWidget({
             <button
               type="submit"
               disabled={sending || !draft.trim()}
-              className="bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-50 text-white p-2.5 rounded-xl cursor-pointer shrink-0"
+              className="bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-50 text-white p-3 sm:p-2.5 rounded-xl cursor-pointer shrink-0"
               aria-label={t.chatSendBtn}
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-5 h-5 sm:w-4 sm:h-4" />
             </button>
           </form>
         </div>
