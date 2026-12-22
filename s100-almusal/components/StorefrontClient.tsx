@@ -1140,7 +1140,7 @@ export default function StorefrontClient({
       </main>
 
       {/* Single Unified Fixed Bottom Dock: Cart Bar + Active Order Tracker + Chat Button */}
-      <div className="fixed bottom-3 sm:bottom-4 inset-x-0 px-3 sm:px-4 z-40 pointer-events-none">
+      <div className="fixed bottom-3 sm:bottom-4 inset-x-0 px-3 sm:px-4 z-40 pointer-events-none overflow-x-clip">
         <div className="max-w-[1120px] mx-auto flex flex-col gap-2.5">
           {cartCount > 0 && (
             <div className="w-full max-w-[980px] mx-auto">

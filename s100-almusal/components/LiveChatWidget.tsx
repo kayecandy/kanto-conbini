@@ -285,7 +285,7 @@ export default function LiveChatWidget({
               setIsOpen(true);
               setUnreadCount(0);
             }}
-            className={`fixed right-4 z-40 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer ${bottomPositionClass}`}
+            className={`pointer-events-auto fixed right-4 z-40 inline-flex items-center gap-2 bg-[#3B1F0E] hover:bg-[#2D180A] text-[#FFF8EC] font-extrabold text-xs px-4 py-3 rounded-full shadow-lg border border-amber-500/40 transition cursor-pointer ${bottomPositionClass}`}
           >
             <MessageCircle className="w-4 h-4 text-amber-400" />
             <span>{t.chatButtonLabel}</span>
@@ -303,7 +303,7 @@ export default function LiveChatWidget({
         <div
           role="dialog"
           aria-label={t.chatTitle}
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+          className="pointer-events-auto fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-[#FFFDF9] border border-amber-300 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
         >
           {/* Header */}
           <div className="bg-[#3B1F0E] text-[#FFF8EC] px-4 py-3 flex items-center justify-between gap-2">

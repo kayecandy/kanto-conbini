@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useTransition } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -153,6 +153,26 @@ export default function ActiveOrderTrackerBar({
   const [isDismissed, setIsDismissed] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
 
+  // Tinder-style card deck swipe state (mobile & button order switching)
+  type SwipePhase = 'idle' | 'dragging' | 'exiting-left' | 'exiting-right' | 'entering';
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    locked: 'none' | 'horizontal' | 'vertical';
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dragX, setDragX] = useState(0);
+  const [swipePhase, setSwipePhase] = useState<SwipePhase>('idle');
+  const [peekDirection, setPeekDirection] = useState<'left' | 'right'>('left');
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
   // Quick Attach Payment Modal state
   const [paymentModalOrder, setPaymentModalOrder] =
     useState<OrderRecord | null>(null);
@@ -197,11 +217,6 @@ export default function ActiveOrderTrackerBar({
     onVisibilityChange?.(visibilityState);
   }, [visibilityState, onVisibilityChange]);
 
-  const steps = useMemo(
-    () => (activeOrder ? buildSteps(activeOrder, language) : []),
-    [activeOrder, language]
-  );
-
   const productLookups = useMemo(() => {
     const byId = new Map<string, Product>();
     const byName = new Map<string, Product>();
@@ -217,29 +232,6 @@ export default function ActiveOrderTrackerBar({
   }
 
   const isToPay = activeOrder.status === 'to_pay';
-  const locationShort = formatLocationShort(activeOrder);
-  const dropoffShort =
-    activeOrder.dropoff_preference === 'lobby'
-      ? t.trackerLobbyPickup
-      : t.trackerDeliverToDoor;
-
-  const itemsList = activeOrder.order_items || [];
-  const firstItem = itemsList[0];
-  const extraCount = Math.max(0, itemsList.length - 1);
-  const itemSummary = firstItem
-    ? `${firstItem.quantity}x ${firstItem.product_name}${
-        extraCount > 0 ? ` ${t.trackerMoreItems(extraCount)}` : ''
-      }`
-    : '';
-
-  const captionText =
-    activeOrder.status === 'to_pay'
-      ? t.trackerCaptionToPay
-      : activeOrder.status === 'pending'
-      ? t.trackerCaptionPending
-      : activeOrder.status === 'preparing'
-      ? t.trackerCaptionPreparing
-      : t.trackerCaptionOnTheWay(locationShort);
 
   function openPaymentModal(order: OrderRecord) {
     setPaymentModalOrder(order);
@@ -305,13 +297,208 @@ export default function ActiveOrderTrackerBar({
     });
   }
 
+  function commitSwipe(direction: 'left' | 'right', targetIndex?: number) {
+    if (
+      activeOrders.length <= 1 ||
+      swipePhase === 'exiting-left' ||
+      swipePhase === 'exiting-right'
+    ) {
+      return;
+    }
+
+    const nextIdx =
+      typeof targetIndex === 'number'
+        ? targetIndex
+        : direction === 'left'
+        ? (selectedIndex + 1) % activeOrders.length
+        : (selectedIndex - 1 + activeOrders.length) % activeOrders.length;
+
+    setPeekDirection(direction);
+    setSwipePhase(direction === 'left' ? 'exiting-left' : 'exiting-right');
+
+    if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    exitTimerRef.current = setTimeout(() => {
+      setSelectedIndex(nextIdx);
+      setDragX(0);
+      setSwipePhase('entering');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setSwipePhase('idle');
+        });
+      });
+    }, 220);
+  }
+
+  function handleTouchStart(e: React.TouchEvent) {
+    if (
+      activeOrders.length <= 1 ||
+      e.touches.length !== 1 ||
+      swipePhase === 'exiting-left' ||
+      swipePhase === 'exiting-right'
+    ) {
+      return;
+    }
+    const touch = e.touches[0];
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      time: Date.now(),
+      locked: 'none',
+    };
+    suppressNextClickRef.current = false;
+  }
+
+  function handleTouchMove(e: React.TouchEvent) {
+    const start = touchStartRef.current;
+    if (!start || activeOrders.length <= 1 || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+
+    if (start.locked === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        start.locked = 'horizontal';
+        setSwipePhase('dragging');
+      } else {
+        start.locked = 'vertical';
+        return;
+      }
+    }
+
+    if (start.locked === 'horizontal') {
+      const clamped = Math.max(-240, Math.min(240, dx));
+      setDragX(clamped);
+      setPeekDirection(clamped < 0 ? 'left' : 'right');
+    }
+  }
+
+  function handleTouchEnd() {
+    const start = touchStartRef.current;
+    if (!start) return;
+
+    if (start.locked === 'horizontal') {
+      suppressNextClickRef.current = true;
+      setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 260);
+
+      const elapsed = Math.max(1, Date.now() - start.time);
+      const velocity = Math.abs(dragX) / elapsed; // px per ms
+      const shouldCommit =
+        Math.abs(dragX) >= 58 || (Math.abs(dragX) >= 26 && velocity >= 0.45);
+
+      if (shouldCommit) {
+        commitSwipe(dragX < 0 ? 'left' : 'right');
+      } else {
+        setDragX(0);
+        setSwipePhase('idle');
+      }
+    }
+
+    touchStartRef.current = null;
+  }
+
+  function handleTouchCancel() {
+    touchStartRef.current = null;
+    setDragX(0);
+    setSwipePhase('idle');
+  }
+
+  const swipeProgress =
+    swipePhase === 'exiting-left' || swipePhase === 'exiting-right'
+      ? 1
+      : swipePhase === 'dragging'
+      ? Math.min(1, Math.abs(dragX) / 140)
+      : 0;
+
+  const frontCardStyle: React.CSSProperties | undefined = (() => {
+    if (activeOrders.length <= 1) return undefined;
+
+    if (swipePhase === 'dragging') {
+      const rotateDeg = Math.max(-14, Math.min(14, dragX * 0.055));
+      const liftY = -Math.min(10, Math.abs(dragX) * 0.04);
+      const opacity = Math.max(0.75, 1 - swipeProgress * 0.22);
+      return {
+        transform: `translate3d(${dragX}px, ${liftY}px, 0) rotate(${rotateDeg}deg)`,
+        opacity,
+        transformOrigin: '50% 85%',
+        transition: 'none',
+        willChange: 'transform, opacity',
+      };
+    }
+
+    if (swipePhase === 'exiting-left' || swipePhase === 'exiting-right') {
+      const dir = swipePhase === 'exiting-left' ? -1 : 1;
+      return {
+        transform: `translate3d(${dir * 115}%, -18px, 0) rotate(${dir * 15}deg)`,
+        opacity: 0,
+        transformOrigin: '50% 85%',
+        transition:
+          'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out',
+        willChange: 'transform, opacity',
+      };
+    }
+
+    if (swipePhase === 'entering') {
+      return {
+        transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)',
+        opacity: 1,
+        transformOrigin: '50% 85%',
+        transition: 'none',
+      };
+    }
+
+    return {
+      transform: 'translate3d(0, 0, 0) rotate(0deg) scale(1)',
+      opacity: 1,
+      transformOrigin: '50% 85%',
+      transition:
+        'transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 220ms ease-out',
+    };
+  })();
+
+  const peekOrderIndex =
+    activeOrders.length > 1
+      ? peekDirection === 'left'
+        ? (selectedIndex + 1) % activeOrders.length
+        : (selectedIndex - 1 + activeOrders.length) % activeOrders.length
+      : null;
+  const peekOrder =
+    peekOrderIndex !== null ? activeOrders[peekOrderIndex] : null;
+
+  const backCardScale = 0.96 + swipeProgress * 0.04;
+  const backCardTranslateY = 8 - swipeProgress * 8;
+  const backCardOpacity = 0.85 + swipeProgress * 0.15;
+  const backCardStyle: React.CSSProperties = {
+    transform: `translate3d(0, ${backCardTranslateY}px, 0) scale(${backCardScale})`,
+    opacity: backCardOpacity,
+    transition:
+      swipePhase === 'dragging' || swipePhase === 'entering'
+        ? 'none'
+        : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+    willChange: 'transform, opacity',
+  };
+
   // Minimized floating pill view
   if (isMinimized) {
     return (
-      <div className="pointer-events-auto inline-flex items-center gap-2 bg-gradient-to-b from-[#FFFDF7] to-[#FFF5E0] border border-[#E5C799] rounded-full pl-3.5 pr-2 py-2 shadow-[0_10px_28px_rgba(45,24,10,0.16)]">
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+        style={frontCardStyle}
+        className={`pointer-events-auto inline-flex items-center gap-2 bg-gradient-to-b from-[#FFFDF7] to-[#FFF5E0] border border-[#E5C799] rounded-full pl-3.5 pr-2 py-2 shadow-[0_10px_28px_rgba(45,24,10,0.16)] ${
+          activeOrders.length > 1 ? 'touch-pan-y select-none' : ''
+        }`}
+      >
         <button
           type="button"
-          onClick={() => setIsMinimized(false)}
+          onClick={() => {
+            if (suppressNextClickRef.current) return;
+            setIsMinimized(false);
+          }}
           aria-label={t.trackerExpandLabel}
           className="inline-flex items-center gap-2 text-left cursor-pointer"
         >
@@ -355,33 +542,65 @@ export default function ActiveOrderTrackerBar({
     );
   }
 
-  return (
-    <>
-      <div className="pointer-events-auto w-full bg-gradient-to-b from-[#FFFDF7] to-[#FFF6E3] border border-[#E5C799] rounded-[20px] shadow-[0_14px_38px_rgba(45,24,10,0.16)] overflow-hidden">
+  function renderOrderCardContent(
+    order: OrderRecord,
+    orderIdx: number,
+    interactive: boolean
+  ) {
+    const orderIsToPay = order.status === 'to_pay';
+    const orderLocationShort = formatLocationShort(order);
+    const orderDropoffShort =
+      order.dropoff_preference === 'lobby'
+        ? t.trackerLobbyPickup
+        : t.trackerDeliverToDoor;
+    const orderItems = order.order_items || [];
+    const orderFirstItem = orderItems[0];
+    const orderExtraCount = Math.max(0, orderItems.length - 1);
+    const orderItemSummary = orderFirstItem
+      ? `${orderFirstItem.quantity}x ${orderFirstItem.product_name}${
+          orderExtraCount > 0 ? ` ${t.trackerMoreItems(orderExtraCount)}` : ''
+        }`
+      : '';
+    const orderCaptionText =
+      order.status === 'to_pay'
+        ? t.trackerCaptionToPay
+        : order.status === 'pending'
+        ? t.trackerCaptionPending
+        : order.status === 'preparing'
+        ? t.trackerCaptionPreparing
+        : t.trackerCaptionOnTheWay(orderLocationShort);
+    const orderSteps = buildSteps(order, language);
+
+    return (
+      <>
         {/* Expandable Order Details Drawer */}
         {isDetailsOpen && (
           <div className="border-b border-[#EED9B7] bg-[#FFFDF9]/95 px-4 sm:px-5 py-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-black text-[#2D180A] uppercase tracking-wide">
-                #{activeOrder.order_code} • {t.statusLabels[activeOrder.status]}
+                #{order.order_code} • {t.statusLabels[order.status]}
               </p>
-              <Link
-                href={`/orders?order=${encodeURIComponent(
-                  activeOrder.order_code
-                )}`}
-                className="text-[11px] font-extrabold text-[#C84B11] hover:text-[#9A3412] underline underline-offset-2 shrink-0"
-              >
-                {t.trackerOpenOrdersPage} →
-              </Link>
+              {interactive ? (
+                <Link
+                  href={`/orders?order=${encodeURIComponent(order.order_code)}`}
+                  className="text-[11px] font-extrabold text-[#C84B11] hover:text-[#9A3412] underline underline-offset-2 shrink-0"
+                >
+                  {t.trackerOpenOrdersPage} →
+                </Link>
+              ) : (
+                <span className="text-[11px] font-extrabold text-[#C84B11] underline underline-offset-2 shrink-0">
+                  {t.trackerOpenOrdersPage} →
+                </span>
+              )}
             </div>
 
-            {itemsList.length > 0 && (
+            {orderItems.length > 0 && (
               <div className="space-y-2">
                 <p className="text-[10px] font-black uppercase tracking-wider text-[#9A6B49]">
                   {t.trackerOrderItemsLabel}
                 </p>
                 <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                  {itemsList.map((item) => {
+                  {orderItems.map((item) => {
                     const optLine = formatOrderItemOptions(item.options);
                     const matchedProduct =
                       (item.product_id
@@ -445,12 +664,12 @@ export default function ActiveOrderTrackerBar({
             <div className="pt-2.5 border-t border-amber-200/70 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <div className="space-y-0.5 min-w-0">
                 <p className="text-[10px] font-black uppercase tracking-wider text-[#9A6B49]">
-                  {activeOrder.dropoff_preference === 'lobby'
+                  {order.dropoff_preference === 'lobby'
                     ? t.pickUpAtLabel
                     : t.deliverToLabel}
                 </p>
                 <p className="text-[11.5px] font-semibold text-[#4A2B16]">
-                  📍 {locationShort} ({dropoffShort})
+                  📍 {orderLocationShort} ({orderDropoffShort})
                 </p>
               </div>
 
@@ -460,24 +679,24 @@ export default function ActiveOrderTrackerBar({
                 </p>
                 <p className="text-[11.5px] font-semibold text-[#4A2B16]">
                   💳{' '}
-                  {activeOrder.payment_method === 'cod'
+                  {order.payment_method === 'cod'
                     ? 'COD'
-                    : activeOrder.payment_method === 'gcash'
+                    : order.payment_method === 'gcash'
                     ? 'GCash'
                     : 'Bank Transfer'}
-                  {activeOrder.payment_reference
-                    ? ` • Ref: ${activeOrder.payment_reference}`
+                  {order.payment_reference
+                    ? ` • Ref: ${order.payment_reference}`
                     : ''}
                 </p>
               </div>
 
-              {activeOrder.notes && (
+              {order.notes && (
                 <div className="sm:col-span-2 space-y-0.5 min-w-0">
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#9A6B49]">
                     {t.trackerNotesLabel}
                   </p>
                   <p className="text-[11.5px] text-[#6B4E37]">
-                    📝 {activeOrder.notes}
+                    📝 {order.notes}
                   </p>
                 </div>
               )}
@@ -487,56 +706,75 @@ export default function ActiveOrderTrackerBar({
 
         {/* Main Horizontal Tracker Bar (entire area clickable to expand/collapse) */}
         <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={isDetailsOpen}
-          onClick={() => setIsDetailsOpen((prev) => !prev)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setIsDetailsOpen((prev) => !prev);
-            }
-          }}
-          className="px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-4 cursor-pointer hover:bg-[#FFF2D8]/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C84B11]"
+          role={interactive ? 'button' : undefined}
+          tabIndex={interactive ? 0 : undefined}
+          aria-expanded={interactive ? isDetailsOpen : undefined}
+          onClick={
+            interactive
+              ? () => {
+                  if (suppressNextClickRef.current) return;
+                  setIsDetailsOpen((prev) => !prev);
+                }
+              : undefined
+          }
+          onKeyDown={
+            interactive
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setIsDetailsOpen((prev) => !prev);
+                  }
+                }
+              : undefined
+          }
+          className={`px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center gap-3.5 lg:gap-4 ${
+            interactive
+              ? 'cursor-pointer hover:bg-[#FFF2D8]/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C84B11]'
+              : ''
+          }`}
         >
           {/* Left: Order Identity, Status Badges & Compact Summary */}
           <div className="min-w-0 lg:w-[270px] xl:w-[290px] shrink-0 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <p className="text-[13px] font-black tracking-tight text-[#2D180A] uppercase truncate">
-                  {t.trackerActiveOrder} • #{activeOrder.order_code}
+                  {t.trackerActiveOrder} • #{order.order_code}
                 </p>
                 {activeOrders.length > 1 && (
                   <div
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={interactive ? (e) => e.stopPropagation() : undefined}
                     className="inline-flex items-center gap-0.5 bg-amber-100/90 border border-amber-300/80 rounded-lg px-1 py-0.5 shrink-0"
                   >
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedIndex(
-                          (prev) =>
-                            (prev - 1 + activeOrders.length) %
-                            activeOrders.length
-                        );
-                      }}
+                      tabIndex={interactive ? 0 : -1}
+                      onClick={
+                        interactive
+                          ? (e) => {
+                              e.stopPropagation();
+                              commitSwipe('right');
+                            }
+                          : undefined
+                      }
                       aria-label="Previous active order"
                       className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
                     >
                       <ChevronLeft className="w-3 h-3" />
                     </button>
                     <span className="text-[10px] font-black text-[#5C3A21] px-0.5">
-                      {selectedIndex + 1}/{activeOrders.length}
+                      {orderIdx + 1}/{activeOrders.length}
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedIndex(
-                          (prev) => (prev + 1) % activeOrders.length
-                        );
-                      }}
+                      tabIndex={interactive ? 0 : -1}
+                      onClick={
+                        interactive
+                          ? (e) => {
+                              e.stopPropagation();
+                              commitSwipe('left');
+                            }
+                          : undefined
+                      }
                       aria-label="Next active order"
                       className="p-0.5 text-[#5C3A21] hover:text-[#2D180A] cursor-pointer"
                     >
@@ -550,10 +788,15 @@ export default function ActiveOrderTrackerBar({
               <div className="flex lg:hidden items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsMinimized(true);
-                  }}
+                  tabIndex={interactive ? 0 : -1}
+                  onClick={
+                    interactive
+                      ? (e) => {
+                          e.stopPropagation();
+                          setIsMinimized(true);
+                        }
+                      : undefined
+                  }
                   title={t.trackerMinimizeLabel}
                   aria-label={t.trackerMinimizeLabel}
                   className="p-1 rounded-lg text-[#78533A] hover:text-[#2D180A] hover:bg-amber-200/50 cursor-pointer"
@@ -562,10 +805,15 @@ export default function ActiveOrderTrackerBar({
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsDismissed(true);
-                  }}
+                  tabIndex={interactive ? 0 : -1}
+                  onClick={
+                    interactive
+                      ? (e) => {
+                          e.stopPropagation();
+                          setIsDismissed(true);
+                        }
+                      : undefined
+                  }
                   title={t.trackerDismissLabel}
                   aria-label={t.trackerDismissLabel}
                   className="p-1 rounded-lg text-[#78533A] hover:text-[#2D180A] hover:bg-amber-200/50 cursor-pointer"
@@ -577,17 +825,17 @@ export default function ActiveOrderTrackerBar({
 
             {/* Status & Amount Pills */}
             <div className="flex items-center flex-wrap gap-1.5">
-              {isToPay ? (
+              {orderIsToPay ? (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#FCE7B2] text-[#854D0E] border border-[#EAC675]">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   {t.trackerAwaitingRefBadge}
                 </span>
-              ) : activeOrder.status === 'preparing' ? (
+              ) : order.status === 'preparing' ? (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#FDEBD7] text-[#B84316] border border-[#F3C89C]">
                   <Flame className="w-3 h-3 shrink-0" />
                   {t.statusLabels.preparing}
                 </span>
-              ) : activeOrder.status === 'out_for_delivery' ? (
+              ) : order.status === 'out_for_delivery' ? (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#E6F4FE] text-[#0B5584] border border-[#B2D9F7]">
                   <Bike className="w-3 h-3 shrink-0" />
                   {t.statusLabels.out_for_delivery}
@@ -600,26 +848,26 @@ export default function ActiveOrderTrackerBar({
               )}
 
               <span className="inline-flex items-center text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-[#F7E8D0] text-[#6B3F1D] border border-[#E5CFA9]">
-                {isToPay
-                  ? t.trackerToPayPill(activeOrder.total_amount)
-                  : activeOrder.payment_method === 'cod'
-                  ? t.trackerCodPill(activeOrder.total_amount)
-                  : t.trackerPaidPill(activeOrder.total_amount)}
+                {orderIsToPay
+                  ? t.trackerToPayPill(order.total_amount)
+                  : order.payment_method === 'cod'
+                  ? t.trackerCodPill(order.total_amount)
+                  : t.trackerPaidPill(order.total_amount)}
               </span>
             </div>
 
             {/* Compact Single-line Order Summary */}
             <p className="text-[11px] text-[#6B4E37] truncate">
-              {itemSummary ? `${itemSummary} • ` : ''}
-              {locationShort} • {dropoffShort} • ₱{activeOrder.total_amount}
+              {orderItemSummary ? `${orderItemSummary} • ` : ''}
+              {orderLocationShort} • {orderDropoffShort} • ₱{order.total_amount}
             </p>
           </div>
 
           {/* Center: Horizontal Progress Stepper + ETA Caption */}
           <div className="flex-1 min-w-0 lg:px-2">
             <div className="flex items-start">
-              {steps.map((step, idx) => {
-                const isLast = idx === steps.length - 1;
+              {orderSteps.map((step, idx) => {
+                const isLast = idx === orderSteps.length - 1;
                 const connectorFilled = step.state === 'completed';
 
                 return (
@@ -678,7 +926,7 @@ export default function ActiveOrderTrackerBar({
             </div>
 
             <p className="mt-2 text-[11px] text-[#6B4E37] text-center font-medium truncate">
-              {captionText}
+              {orderCaptionText}
             </p>
           </div>
 
@@ -686,13 +934,18 @@ export default function ActiveOrderTrackerBar({
           <div className="shrink-0 flex items-center gap-2.5">
             <div className="flex-1 lg:flex-initial flex flex-col items-stretch gap-1.5 lg:min-w-[152px]">
               <div className="flex lg:flex-col gap-1.5">
-                {isToPay && (
+                {orderIsToPay && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openPaymentModal(activeOrder);
-                    }}
+                    tabIndex={interactive ? 0 : -1}
+                    onClick={
+                      interactive
+                        ? (e) => {
+                            e.stopPropagation();
+                            openPaymentModal(order);
+                          }
+                        : undefined
+                    }
                     className="flex-1 lg:flex-initial bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-[0_3px_10px_rgba(207,70,20,0.28)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
                   >
                     <Upload className="w-3.5 h-3.5 shrink-0" />
@@ -702,10 +955,15 @@ export default function ActiveOrderTrackerBar({
 
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMessageKitchen(activeOrder.order_code);
-                  }}
+                  tabIndex={interactive ? 0 : -1}
+                  onClick={
+                    interactive
+                      ? (e) => {
+                          e.stopPropagation();
+                          onMessageKitchen(order.order_code);
+                        }
+                      : undefined
+                  }
                   className="flex-1 lg:flex-initial bg-white hover:bg-amber-50 border border-[#E5D1B3] text-[#2D180A] text-xs font-extrabold px-3.5 py-2 rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
                 >
                   <MessageCircle className="w-3.5 h-3.5 text-[#5C3A21] shrink-0" />
@@ -715,10 +973,15 @@ export default function ActiveOrderTrackerBar({
 
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsDetailsOpen((prev) => !prev);
-                }}
+                tabIndex={interactive ? 0 : -1}
+                onClick={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        setIsDetailsOpen((prev) => !prev);
+                      }
+                    : undefined
+                }
                 className="text-[11px] font-bold text-[#9A4E1A] hover:text-[#C84B11] inline-flex items-center justify-center gap-1 pt-0.5 cursor-pointer"
               >
                 <span>
@@ -736,10 +999,15 @@ export default function ActiveOrderTrackerBar({
             <div className="hidden lg:flex items-center gap-1 self-center pl-0.5">
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsMinimized(true);
-                }}
+                tabIndex={interactive ? 0 : -1}
+                onClick={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        setIsMinimized(true);
+                      }
+                    : undefined
+                }
                 title={t.trackerMinimizeLabel}
                 aria-label={t.trackerMinimizeLabel}
                 className="p-1.5 rounded-lg text-[#78533A] hover:text-[#2D180A] hover:bg-amber-200/60 cursor-pointer transition"
@@ -748,10 +1016,15 @@ export default function ActiveOrderTrackerBar({
               </button>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsDismissed(true);
-                }}
+                tabIndex={interactive ? 0 : -1}
+                onClick={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        setIsDismissed(true);
+                      }
+                    : undefined
+                }
                 title={t.trackerDismissLabel}
                 aria-label={t.trackerDismissLabel}
                 className="p-1.5 rounded-lg text-[#78533A] hover:text-[#2D180A] hover:bg-amber-200/60 cursor-pointer transition"
@@ -760,6 +1033,65 @@ export default function ActiveOrderTrackerBar({
               </button>
             </div>
           </div>
+        </div>
+
+        {/* Mobile swipe pagination dots when multiple active orders exist */}
+        {activeOrders.length > 1 && (
+          <div className="flex lg:hidden items-center justify-center gap-1.5 pb-2.5 -mt-1">
+            {activeOrders.map((dotOrder, idx) => (
+              <button
+                key={dotOrder.id}
+                type="button"
+                tabIndex={interactive ? 0 : -1}
+                onClick={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        if (idx === selectedIndex) return;
+                        commitSwipe(idx > selectedIndex ? 'left' : 'right', idx);
+                      }
+                    : undefined
+                }
+                aria-label={`View active order ${idx + 1} of ${activeOrders.length}`}
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                  idx === orderIdx
+                    ? 'w-5 bg-[#D9531E]'
+                    : 'w-1.5 bg-[#DFC39B] hover:bg-[#C9A472]'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="relative w-full">
+        {/* Stacked Peeking Card Behind (Full Real Next Order Preview) */}
+        {peekOrder && peekOrderIndex !== null && (
+          <div
+            aria-hidden="true"
+            style={backCardStyle}
+            className="pointer-events-none absolute inset-0 rounded-[20px] bg-gradient-to-b from-[#FFFDF7] to-[#FFF6E3] border border-[#E5C799] shadow-[0_10px_26px_rgba(45,24,10,0.12)] overflow-hidden"
+          >
+            {renderOrderCardContent(peekOrder, peekOrderIndex, false)}
+          </div>
+        )}
+
+        {/* Active Front Card */}
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
+          style={frontCardStyle}
+          className={`relative z-10 pointer-events-auto w-full bg-gradient-to-b from-[#FFFDF7] to-[#FFF6E3] border border-[#E5C799] rounded-[20px] shadow-[0_14px_38px_rgba(45,24,10,0.16)] overflow-hidden ${
+            activeOrders.length > 1 ? 'touch-pan-y' : ''
+          }`}
+        >
+          {renderOrderCardContent(activeOrder, selectedIndex, true)}
         </div>
       </div>
 
