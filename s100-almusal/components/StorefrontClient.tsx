@@ -26,6 +26,8 @@ import {
   Flame,
   Languages,
   User,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   CartItem,
@@ -83,6 +85,11 @@ import BreakfastCard from '@/components/BreakfastCard';
 import SariSariCard from '@/components/SariSariCard';
 import { createClient } from '@/lib/supabase/client';
 import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
+import {
+  getSariSariSubcategory,
+  SARI_SARI_SUBCATEGORIES,
+  SariSariSubcategory,
+} from '@/lib/sariSari';
 
 interface StorefrontClientProps {
   initialProducts: Product[];
@@ -102,13 +109,6 @@ interface StorefrontClientProps {
     viberNumber: string;
   };
 }
-
-const CATEGORY_META: { id: 'all' | ProductCategory; emoji: string }[] = [
-  { id: 'all', emoji: '☀️' },
-  { id: 'silog', emoji: '🍳' },
-  { id: 'inumin', emoji: '☕' },
-  { id: 'sari_sari', emoji: '🏪' },
-];
 
 const MENU_SECTION_ORDER: { id: ProductCategory; emoji: string }[] = [
   { id: 'silog', emoji: '🍳' },
@@ -156,10 +156,20 @@ export default function StorefrontClient({
   const [authStepError, setAuthStepError] = useState<string | null>(null);
   const [addressStepError, setAddressStepError] = useState<string | null>(null);
 
-  const [activeCategory, setActiveCategory] = useState<'all' | ProductCategory>('all');
+  const [activeSariSariSubcategory, setActiveSariSariSubcategory] =
+    useState<SariSariSubcategory>('drinks');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
+  const silogScrollRef = useRef<HTMLDivElement | null>(null);
+  const sariSariSectionRef = useRef<HTMLElement | null>(null);
+  const baseHeaderRef = useRef<HTMLDivElement | null>(null);
+  const stickySearchBarRef = useRef<HTMLDivElement | null>(null);
+  const inPageSearchRef = useRef<HTMLDivElement | null>(null);
+  const inPageSubcatsRef = useRef<HTMLDivElement | null>(null);
+  const [showStickySearch, setShowStickySearch] = useState(false);
+  const [showStickySubcats, setShowStickySubcats] = useState(false);
+  const [silogCanScroll, setSilogCanScroll] = useState({ left: false, right: true });
 
   // Product Detail / Options & Reviews Modal State
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -360,33 +370,102 @@ export default function StorefrontClient({
   }
 
   const filteredProducts = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return initialProducts.filter((product) => {
-      const matchesCategory =
-        activeCategory === 'all' || product.category === activeCategory;
-      const matchesSearch =
-        !searchQuery.trim() ||
-        product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (product.description_tl || '')
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesSearch;
+      if (!query) return true;
+      return (
+        product.name.toLowerCase().includes(query) ||
+        product.description.toLowerCase().includes(query) ||
+        (product.description_tl || '').toLowerCase().includes(query)
+      );
     });
-  }, [initialProducts, activeCategory, searchQuery]);
+  }, [initialProducts, searchQuery]);
 
   const groupedSections = useMemo(() => {
-    const sectionsToShow =
-      activeCategory === 'all'
-        ? MENU_SECTION_ORDER
-        : MENU_SECTION_ORDER.filter((sec) => sec.id === activeCategory);
+    return MENU_SECTION_ORDER.map((sec) => ({
+      ...sec,
+      items: filteredProducts.filter((p) => p.category === sec.id),
+    })).filter((sec) => sec.items.length > 0);
+  }, [filteredProducts]);
 
-    return sectionsToShow
-      .map((sec) => ({
-        ...sec,
-        items: filteredProducts.filter((p) => p.category === sec.id),
-      }))
-      .filter((sec) => sec.items.length > 0);
-  }, [activeCategory, filteredProducts]);
+  function updateSilogScrollState() {
+    const el = silogScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setSilogCanScroll({
+      left: el.scrollLeft > 4,
+      right: maxScroll - el.scrollLeft > 4,
+    });
+  }
+
+  function scrollSilogBy(direction: -1 | 1) {
+    const el = silogScrollRef.current;
+    if (!el) return;
+    const step = Math.max(260, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }
+
+  function handleSelectSariSariSubcategory(
+    subId: SariSariSubcategory,
+    scrollToSection = true
+  ) {
+    setActiveSariSariSubcategory(subId);
+    if (searchQuery.trim()) {
+      setSearchQuery('');
+    }
+    if (scrollToSection) {
+      requestAnimationFrame(() => {
+        sariSariSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      });
+    }
+  }
+
+  useEffect(() => {
+    let rafId: number | null = null;
+    const updateStickyBars = () => {
+      rafId = null;
+      const baseHeaderH = baseHeaderRef.current?.offsetHeight ?? 68;
+      const searchEl = inPageSearchRef.current;
+      const subcatsEl = inPageSubcatsRef.current;
+      const searchPassed = searchEl
+        ? searchEl.getBoundingClientRect().bottom <= baseHeaderH
+        : false;
+      const stickySearchH = stickySearchBarRef.current?.offsetHeight ?? 52;
+      const subcatsThreshold = baseHeaderH + (searchPassed ? stickySearchH : 0);
+      const subcatsPassed = subcatsEl
+        ? subcatsEl.getBoundingClientRect().bottom <= subcatsThreshold
+        : false;
+
+      setShowStickySearch((prev) => (prev === searchPassed ? prev : searchPassed));
+      setShowStickySubcats((prev) => (prev === subcatsPassed ? prev : subcatsPassed));
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(updateStickyBars);
+    };
+
+    updateStickyBars();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, [groupedSections.length, searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(updateSilogScrollState, 60);
+    window.addEventListener('resize', updateSilogScrollState);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', updateSilogScrollState);
+    };
+  }, [searchQuery, groupedSections.length]);
 
   const cartCount = useMemo(
     () => cart.reduce((total, item) => total + item.quantity, 0),
@@ -973,105 +1052,175 @@ export default function StorefrontClient({
 
       {/* Sari-Sari Awning Stripe + Header */}
       <header className="bg-[#FFFDF8]/95 backdrop-blur border-b border-amber-200/80 sticky top-0 z-30">
-        <div className="h-2 w-full bg-[repeating-linear-gradient(90deg,#C84B11_0px,#C84B11_24px,#F59E0B_24px,#F59E0B_48px,#1E5631_48px,#1E5631_72px)]" />
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center shadow-sm ring-2 ring-amber-200 shrink-0">
-              <Sun className="w-5 h-5 sm:w-6 sm:h-6 fill-amber-100 text-white" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <h1 className="font-black text-base sm:text-lg tracking-tight text-[#2D180A] whitespace-nowrap">
-                  Sinag S100
-                </h1>
-                <span className="hidden sm:inline-block text-[11px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded-md">
-                  {t.storeTag}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold bg-[#E9F5EC] text-[#1E5631] border border-[#B7DFC2] px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#1E5631] animate-pulse" />
-                  {t.openNow}
-                </span>
+        <div ref={baseHeaderRef}>
+          <div className="h-2 w-full bg-[repeating-linear-gradient(90deg,#C84B11_0px,#C84B11_24px,#F59E0B_24px,#F59E0B_48px,#1E5631_48px,#1E5631_72px)]" />
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center shadow-sm ring-2 ring-amber-200 shrink-0">
+                <Sun className="w-5 h-5 sm:w-5.5 sm:h-5.5 fill-amber-100 text-white" />
               </div>
-              <p className="text-[11px] sm:text-xs text-[#78533A] flex items-center gap-1 mt-0.5 truncate">
-                <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#C84B11] shrink-0" />
-                <span className="truncate">Sunshine 100 City Plaza, Pioneer St.</span>
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <h1 className="font-black text-base sm:text-lg tracking-tight text-[#2D180A] whitespace-nowrap">
+                    Sinag S100
+                  </h1>
+                  <span className="hidden sm:inline-block text-[11px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded-md">
+                    {t.storeTag}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold bg-[#E9F5EC] text-[#1E5631] border border-[#B7DFC2] px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1E5631] animate-pulse" />
+                    {t.openNow}
+                  </span>
+                </div>
+                <p className="text-[11px] sm:text-xs text-[#78533A] flex items-center gap-1 mt-0.5 truncate">
+                  <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#C84B11] shrink-0" />
+                  <span className="truncate">Sunshine 100 City Plaza, Pioneer St.</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0 ml-auto">
+              <div
+                role="group"
+                aria-label="Language selector"
+                className="inline-flex items-center bg-amber-50 border border-amber-200 rounded-xl p-0.5 text-[11px] font-extrabold"
+              >
+                <button
+                  type="button"
+                  onClick={() => selectLanguage('en')}
+                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                    language === 'en'
+                      ? 'bg-[#C84B11] text-white'
+                      : 'text-[#5C3A21] hover:text-[#2D180A]'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectLanguage('tl')}
+                  className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                    language === 'tl'
+                      ? 'bg-[#C84B11] text-white'
+                      : 'text-[#5C3A21] hover:text-[#2D180A]'
+                  }`}
+                >
+                  TL
+                </button>
+              </div>
+
+              {isLoggedIn ? (
+                <Link
+                  href="/account"
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
+                >
+                  <User className="w-3.5 h-3.5 text-[#C84B11]" />
+                  <span>
+                    {t.myAccountBtn}
+                    {activeOrders.length > 0 && (
+                      <span className="ml-1 text-[#9A3412]">
+                        ({t.activeOrdersCount(activeOrders.length)})
+                      </span>
+                    )}
+                  </span>
+                  {activeOrders.length > 0 && (
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        activeOrders.some((o) => o.status === 'to_pay')
+                          ? 'bg-rose-600'
+                          : 'bg-[#D9531E] animate-pulse'
+                      }`}
+                    />
+                  )}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsLoginOpen(true)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 cursor-pointer"
+                >
+                  <User className="w-3.5 h-3.5 text-[#C84B11]" />
+                  <span>{t.loginBtn}</span>
+                </button>
+              )}
+
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  className="text-xs font-semibold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5"
+                >
+                  {t.adminLink}
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Always-mounted docked doubles overlaid below the header (zero layout shift, smooth fade-in) */}
+        <div className="absolute top-full left-0 right-0 pointer-events-none">
+          <div
+            ref={stickySearchBarRef}
+            aria-hidden={!showStickySearch}
+            className={`border-b border-amber-200/80 bg-[#FFFDF8]/95 backdrop-blur shadow-xs transition-[opacity,transform] duration-200 ease-out ${
+              showStickySearch
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 -translate-y-1.5 pointer-events-none'
+            }`}
+          >
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 py-1.5">
+              <FloatingInput
+                compact
+                type="text"
+                tabIndex={showStickySearch ? undefined : -1}
+                leadingIcon={<Search className="w-3.5 h-3.5" />}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                label={t.searchPlaceholder}
+                className="rounded-xl"
+              />
             </div>
           </div>
 
-          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0 ml-auto">
-            <div
-              role="group"
-              aria-label="Language selector"
-              className="inline-flex items-center bg-amber-50 border border-amber-200 rounded-xl p-0.5 text-[11px] font-extrabold"
-            >
-              <button
-                type="button"
-                onClick={() => selectLanguage('en')}
-                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                  language === 'en'
-                    ? 'bg-[#C84B11] text-white'
-                    : 'text-[#5C3A21] hover:text-[#2D180A]'
-                }`}
+          <div
+            aria-hidden={!showStickySubcats}
+            className={`border-b border-amber-200/80 bg-[#FFFDF8]/95 backdrop-blur shadow-xs transition-[opacity,transform] duration-200 ease-out ${
+              showStickySubcats
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 -translate-y-1.5 pointer-events-none'
+            }`}
+          >
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 py-1.5">
+              <div
+                role="tablist"
+                aria-label="Sari-Sari subcategories"
+                className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 no-scrollbar"
               >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => selectLanguage('tl')}
-                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                  language === 'tl'
-                    ? 'bg-[#C84B11] text-white'
-                    : 'text-[#5C3A21] hover:text-[#2D180A]'
-                }`}
-              >
-                TL
-              </button>
+                {SARI_SARI_SUBCATEGORIES.map((sub) => {
+                  const effectiveSub = searchQuery.trim()
+                    ? 'all'
+                    : activeSariSariSubcategory;
+                  const isActive = effectiveSub === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      role="tab"
+                      aria-selected={isActive}
+                      tabIndex={showStickySubcats ? undefined : -1}
+                      type="button"
+                      onClick={() => handleSelectSariSariSubcategory(sub.id, true)}
+                      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition cursor-pointer ${
+                        isActive
+                          ? 'bg-[#C84B11] text-white shadow-sm'
+                          : 'bg-white text-[#5C3A21] border border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      <span>{sub.emoji}</span>
+                      <span>{t.sariSariSubcategories[sub.id]}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-
-            {isLoggedIn ? (
-              <Link
-                href="/account"
-                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2D180A] bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl px-2.5 py-1.5"
-              >
-                <User className="w-3.5 h-3.5 text-[#C84B11]" />
-                <span>
-                  {t.myAccountBtn}
-                  {activeOrders.length > 0 && (
-                    <span className="ml-1 text-[#9A3412]">
-                      ({t.activeOrdersCount(activeOrders.length)})
-                    </span>
-                  )}
-                </span>
-                {activeOrders.length > 0 && (
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      activeOrders.some((o) => o.status === 'to_pay')
-                        ? 'bg-rose-600'
-                        : 'bg-[#D9531E] animate-pulse'
-                    }`}
-                  />
-                )}
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsLoginOpen(true)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 cursor-pointer"
-              >
-                <User className="w-3.5 h-3.5 text-[#C84B11]" />
-                <span>{t.loginBtn}</span>
-              </button>
-            )}
-
-            {isAdmin && (
-              <Link
-                href="/admin"
-                className="text-xs font-semibold text-[#5C3A21] hover:text-[#2D180A] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5"
-              >
-                {t.adminLink}
-              </Link>
-            )}
           </div>
         </div>
       </header>
@@ -1120,97 +1269,312 @@ export default function StorefrontClient({
           </div>
         </section>
 
-        {/* Search & Pinoy Category Tabs */}
-        <section className="space-y-3">
+        {/* In-page Search Box (docks to top bar only after scrolling past) */}
+        <div ref={inPageSearchRef}>
           <FloatingInput
             type="text"
             leadingIcon={<Search className="w-4 h-4" />}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             label={t.searchPlaceholder}
-            className="rounded-2xl"
+            className="rounded-2xl shadow-xs"
           />
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {CATEGORY_META.map((cat) => {
-              const isActive = activeCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setActiveCategory(cat.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
-                    isActive
-                      ? 'bg-[#C84B11] text-white shadow-sm'
-                      : 'bg-white text-[#5C3A21] border border-amber-200 hover:bg-amber-50'
-                  }`}
-                >
-                  <span>{cat.emoji}</span>
-                  <span>{t.categories[cat.id]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        </div>
 
         {/* Menu Sections (grouped by category in Full Menu view) */}
         <div className="space-y-12">
-          {groupedSections.map((section) => (
-            <section key={section.id} className="space-y-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl sm:text-2xl font-black text-[#2D180A] flex items-center gap-2.5 tracking-tight">
-                  <span>{section.emoji}</span>
-                  <span>{t.categories[section.id]}</span>
-                  <span className="text-xs font-bold text-[#9C7254] bg-amber-100/80 px-2 py-0.5 rounded-full">
-                    {section.items.length}
-                  </span>
-                </h2>
-              </div>
+          {groupedSections.map((section) =>
+            section.id === 'silog' ? (
+              <section
+                key={section.id}
+                className="bg-[#F5E8D0] border border-[#E4CFA8] rounded-[24px] sm:rounded-[28px] px-3.5 py-3 sm:px-5 sm:py-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg sm:text-xl font-black text-[#2D180A] flex items-center gap-2 tracking-tight">
+                    <span>{section.emoji}</span>
+                    <span>{t.categories[section.id]}</span>
+                    <span className="text-[11px] font-bold text-[#7A4E2D] bg-white/75 border border-[#E4CFA8] px-2 py-0.5 rounded-full tabular-nums">
+                      {section.items.length}
+                    </span>
+                  </h2>
 
-              {section.id === 'sari_sari' && (
-                <div className="bg-gradient-to-r from-amber-100/90 via-orange-50 to-amber-100/70 border border-amber-300/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-wider text-[#9A3412] flex items-center gap-1">
-                      {t.sariSariBannerTitle}
-                    </p>
-                    <p className="text-sm text-[#4A2B16] mt-0.5">
-                      {t.sariSariBannerBody}
-                    </p>
+                  <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => scrollSilogBy(-1)}
+                      disabled={!silogCanScroll.left}
+                      aria-label="Scroll silog items left"
+                      className="w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#DEC191] text-[#3B1F0E] inline-flex items-center justify-center shadow-xs transition cursor-pointer disabled:opacity-35 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11]"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollSilogBy(1)}
+                      disabled={!silogCanScroll.right}
+                      aria-label="Scroll silog items right"
+                      className="w-8 h-8 rounded-full bg-white/90 hover:bg-white border border-[#DEC191] text-[#3B1F0E] inline-flex items-center justify-center shadow-xs transition cursor-pointer disabled:opacity-35 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11]"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsWishlistOpen(true)}
-                    className="shrink-0 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-100 text-xs font-bold px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                  >
-                    {t.sariSariBannerCta}{' '}
-                    <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-                  </button>
                 </div>
-              )}
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-12 pt-6 sm:pt-8">
-                {section.items.map((product) => {
-                  const qty = getItemQty(product.id);
-                  const CardComponent =
-                    product.category === 'sari_sari' ? SariSariCard : BreakfastCard;
+                <div
+                  ref={silogScrollRef}
+                  onScroll={updateSilogScrollState}
+                  className="-mx-3.5 px-3.5 sm:-mx-5 sm:px-5 pt-7 sm:pt-9 pb-1 flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar scroll-pl-3.5 sm:scroll-pl-5"
+                >
+                  {section.items.map((product) => {
+                    const qty = getItemQty(product.id);
+                    const disabled = !product.in_stock || product.is_coming_soon;
+                    const isCutout = Boolean(
+                      product.image_url &&
+                        /\.(png|webp)(\?|$)/i.test(product.image_url)
+                    );
+                    const desc =
+                      language === 'tl' && product.description_tl
+                        ? product.description_tl
+                        : product.description;
 
-                  return (
-                    <CardComponent
-                      key={product.id}
-                      product={product}
-                      qty={qty}
-                      language={language}
-                      t={t}
-                      onOpenModal={openProductModal}
-                      onOrderClick={handleProductOrderClick}
-                      onVoteNotify={() => setIsWishlistOpen(true)}
-                      onUpdateQuantity={updateQuantityByKey}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                    return (
+                      <div
+                        key={product.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openProductModal(product)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openProductModal(product);
+                          }
+                        }}
+                        className={`group relative w-[56vw] max-w-[196px] sm:w-[228px] shrink-0 snap-start bg-white border rounded-[18px] sm:rounded-[22px] overflow-visible flex flex-col transition duration-200 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C84B11] ${
+                          disabled
+                            ? 'border-[#EFE8DC] opacity-85 bg-[#FFFDF9]'
+                            : 'border-[#E8D8BE] hover:border-amber-300/90 shadow-[0_6px_16px_rgba(45,24,10,0.08)] hover:shadow-[0_10px_24px_rgba(45,24,10,0.12)]'
+                        }`}
+                      >
+                        {product.image_url ? (
+                          <div className="relative -mt-6 sm:-mt-7 px-2 pt-0.5 h-[92px] sm:h-[108px] w-full flex items-center justify-center shrink-0 overflow-visible">
+                            <img
+                              src={product.image_url}
+                              alt={product.name}
+                              loading="lazy"
+                              className={
+                                isCutout
+                                  ? 'h-[92px] sm:h-[108px] w-auto max-w-full object-contain product-card-img drop-shadow-[0_8px_10px_rgba(45,24,10,0.2)]'
+                                  : 'h-[84px] sm:h-[98px] w-full object-cover rounded-[12px] product-card-img shadow-[0_6px_12px_rgba(45,24,10,0.14)]'
+                              }
+                            />
+                            {!product.in_stock && !product.is_coming_soon && (
+                              <span className="absolute top-7 sm:top-8 right-2 text-[9px] font-extrabold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-stone-900/80 text-white">
+                                {t.soldOutToday}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="relative h-[76px] sm:h-[88px] w-full rounded-t-[17px] sm:rounded-t-[21px] bg-white flex items-center justify-center text-3xl sm:text-4xl select-none shrink-0">
+                            <span>{product.emoji}</span>
+                          </div>
+                        )}
+
+                        <div className="px-2.5 pb-2.5 pt-1.5 sm:px-3.5 sm:pb-3.5 sm:pt-2 flex-1 flex flex-col justify-between gap-2">
+                          <div className="space-y-1">
+                            <h3 className="font-black text-[#2D180A] text-[13px] sm:text-[15px] leading-snug tracking-tight line-clamp-1">
+                              {product.name}
+                            </h3>
+                            <p className="text-[11px] sm:text-xs text-[#5C493C] line-clamp-1 leading-snug">
+                              {desc}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-black text-sm sm:text-base text-[#2D180A] shrink-0 tabular-nums">
+                              ₱{product.price}
+                            </span>
+
+                            {product.is_coming_soon ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setIsWishlistOpen(true);
+                                }}
+                                className="text-[10px] sm:text-[11px] font-bold text-[#9A3412] bg-amber-50 border border-amber-300 px-2 py-1 rounded-lg hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                              >
+                                {t.voteNotify}
+                              </button>
+                            ) : !product.in_stock ? (
+                              <span className="text-[10px] text-stone-400 font-semibold text-right">
+                                {t.backTomorrow}
+                              </span>
+                            ) : qty === 0 ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleProductOrderClick(product);
+                                }}
+                                className="inline-flex items-center gap-1 bg-gradient-to-b from-[#E75E26] to-[#CF4614] hover:from-[#D85422] hover:to-[#B83B0F] text-white text-[11px] font-extrabold px-2.5 py-1.5 sm:px-3 rounded-lg shadow-[0_3px_10px_rgba(207,70,20,0.28)] cursor-pointer transition whitespace-nowrap"
+                              >
+                                <Plus className="w-3 h-3 shrink-0" />
+                                {t.orderBtn}
+                              </button>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <span className="text-[10px] font-extrabold text-[#1E5631] bg-[#E9F5EC] border border-[#B7DFC2] px-1.5 py-1 rounded-lg tabular-nums">
+                                  {qty}x
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleProductOrderClick(product);
+                                  }}
+                                  className="inline-flex items-center gap-0.5 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50 text-[11px] font-extrabold px-2 py-1 rounded-lg cursor-pointer whitespace-nowrap"
+                                >
+                                  <Plus className="w-3 h-3 shrink-0" />
+                                  {t.addMoreBtn}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (() => {
+              const isSariSari = section.id === 'sari_sari';
+              const effectiveSub = searchQuery.trim()
+                ? 'all'
+                : activeSariSariSubcategory;
+              const displayItems = isSariSari
+                ? effectiveSub === 'all'
+                  ? section.items
+                  : section.items.filter(
+                      (item) => getSariSariSubcategory(item) === effectiveSub
+                    )
+                : section.items;
+
+              return (
+                <section
+                  key={section.id}
+                  id={isSariSari ? 'sari-sari-section' : undefined}
+                  ref={isSariSari ? sariSariSectionRef : undefined}
+                  className={`space-y-5 ${isSariSari ? 'scroll-mt-44 sm:scroll-mt-44' : ''}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xl sm:text-2xl font-black text-[#2D180A] flex items-center gap-2.5 tracking-tight">
+                      <span>{section.emoji}</span>
+                      <span>{t.categories[section.id]}</span>
+                      <span className="text-xs font-bold text-[#9C7254] bg-amber-100/80 px-2 py-0.5 rounded-full tabular-nums">
+                        {displayItems.length}
+                      </span>
+                    </h2>
+                  </div>
+
+                  {isSariSari && (
+                    <div
+                      ref={inPageSubcatsRef}
+                      role="tablist"
+                      aria-label="Sari-Sari subcategories"
+                      className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 no-scrollbar"
+                    >
+                      {SARI_SARI_SUBCATEGORIES.map((sub) => {
+                        const isActive = effectiveSub === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            role="tab"
+                            aria-selected={isActive}
+                            type="button"
+                            onClick={() =>
+                              handleSelectSariSariSubcategory(sub.id, false)
+                            }
+                            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition cursor-pointer ${
+                              isActive
+                                ? 'bg-[#C84B11] text-white shadow-sm'
+                                : 'bg-white text-[#5C3A21] border border-amber-200 hover:bg-amber-50'
+                            }`}
+                          >
+                            <span>{sub.emoji}</span>
+                            <span>{t.sariSariSubcategories[sub.id]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {isSariSari && (
+                    <div className="bg-gradient-to-r from-amber-100/90 via-orange-50 to-amber-100/70 border border-amber-300/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wider text-[#9A3412] flex items-center gap-1">
+                          {t.sariSariBannerTitle}
+                        </p>
+                        <p className="text-sm text-[#4A2B16] mt-0.5">
+                          {t.sariSariBannerBody}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsWishlistOpen(true)}
+                        className="shrink-0 bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-100 text-xs font-bold px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                      >
+                        {t.sariSariBannerCta}{' '}
+                        <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
+                      </button>
+                    </div>
+                  )}
+
+                  {displayItems.length === 0 ? (
+                    <div className="bg-white/80 border border-amber-200/80 rounded-2xl px-4 py-8 text-center space-y-2">
+                      <p className="text-sm font-semibold text-[#5C3A21]">
+                        {language === 'tl'
+                          ? 'Walang item sa subcategory na ito.'
+                          : 'No items match this subcategory.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSariSariSubcategory('all')}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#C84B11] hover:underline cursor-pointer"
+                      >
+                        {language === 'tl'
+                          ? 'Ipakita lahat ng Sari-Sari items'
+                          : 'Show all Sari-Sari items'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-12 pt-6 sm:pt-8">
+                      {displayItems.map((product) => {
+                        const qty = getItemQty(product.id);
+                        const CardComponent =
+                          product.category === 'sari_sari'
+                            ? SariSariCard
+                            : BreakfastCard;
+
+                        return (
+                          <CardComponent
+                            key={product.id}
+                            product={product}
+                            qty={qty}
+                            language={language}
+                            t={t}
+                            onOpenModal={openProductModal}
+                            onOrderClick={handleProductOrderClick}
+                            onVoteNotify={() => setIsWishlistOpen(true)}
+                            onUpdateQuantity={updateQuantityByKey}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })()
+          )}
         </div>
       </main>
 

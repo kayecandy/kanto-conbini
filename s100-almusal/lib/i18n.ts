@@ -17,6 +17,10 @@ export interface StorefrontCopy {
   requestSariSari: string;
   searchPlaceholder: string;
   categories: Record<'all' | ProductCategory, string>;
+  sariSariSubcategories: Record<
+    'all' | 'drinks' | 'noodles' | 'pantry' | 'personal_care' | 'laundry',
+    string
+  >;
   sariSariBannerTitle: string;
   sariSariBannerBody: string;
   sariSariBannerCta: string;
@@ -313,6 +317,14 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
       silog: 'Silog Meals',
       inumin: 'Coffee & Drinks',
       sari_sari: 'Sari-Sari Pantry',
+    },
+    sariSariSubcategories: {
+      all: 'All',
+      drinks: 'Drinks & Coffee',
+      noodles: 'Noodles & Pasta',
+      pantry: 'Cooking & Pantry',
+      personal_care: 'Personal Care',
+      laundry: 'Laundry',
     },
     sariSariBannerTitle: '🏪 Condo Sari-Sari Pantry Coming Soon!',
     sariSariBannerBody:
@@ -657,6 +669,14 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
       silog: 'Silog Meals',
       inumin: 'Barako & Taho',
       sari_sari: 'Sari-Sari Tindahan',
+    },
+    sariSariSubcategories: {
+      all: 'Lahat',
+      drinks: 'Inumin & Kape',
+      noodles: 'Noodles & Pasta',
+      pantry: 'Panluto & Pantry',
+      personal_care: 'Personal Care',
+      laundry: 'Panlaba',
     },
     sariSariBannerTitle: '🏪 Parating na ang Sari-Sari Tindahan sa Condo!',
     sariSariBannerBody:
