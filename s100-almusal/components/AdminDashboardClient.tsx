@@ -16,6 +16,7 @@ import {
   updateOrderStatusAction,
   updateProductImageAction,
   updateProductModalImageAction,
+  updateStoreOfflineModeAction,
 } from '@/app/actions/store';
 import { formatOrderItemOptions } from '@/lib/options';
 import { FloatingInput } from '@/components/FloatingField';
@@ -24,6 +25,7 @@ interface AdminDashboardClientProps {
   initialOrders: OrderRecord[];
   initialProducts: Product[];
   isSupabaseConnected: boolean;
+  initialIsOffline?: boolean;
 }
 
 const STATUS_FLOW: { id: OrderStatus; label: string; color: string }[] = [
@@ -46,11 +48,15 @@ export default function AdminDashboardClient({
   initialOrders,
   initialProducts,
   isSupabaseConnected,
+  initialIsOffline = false,
 }: AdminDashboardClientProps) {
   const router = useRouter();
   const [tab, setTab] = useState<'orders' | 'inventory'>('orders');
   const [orders, setOrders] = useState<OrderRecord[]>(initialOrders);
   const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [isOffline, setIsOffline] = useState(initialIsOffline);
+  const [offlineError, setOfflineError] = useState<string | null>(null);
+  const [savingOffline, setSavingOffline] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   // New Product Form
@@ -73,6 +79,33 @@ export default function AdminDashboardClient({
   useEffect(() => {
     setProducts(initialProducts);
   }, [initialProducts]);
+
+  useEffect(() => {
+    setIsOffline(initialIsOffline);
+  }, [initialIsOffline]);
+
+  async function handleToggleOfflineMode() {
+    const next = !isOffline;
+    setOfflineError(null);
+    setSavingOffline(true);
+    setIsOffline(next);
+    try {
+      const res = await updateStoreOfflineModeAction(next);
+      if (!res.success) {
+        setIsOffline(!next);
+        setOfflineError(res.error || 'Could not update store status.');
+      } else {
+        router.refresh();
+      }
+    } catch (err) {
+      setIsOffline(!next);
+      setOfflineError(
+        err instanceof Error ? err.message : 'Could not update store status.'
+      );
+    } finally {
+      setSavingOffline(false);
+    }
+  }
 
   // Subscribe to live incoming condo orders via Supabase Realtime
   useEffect(() => {
@@ -257,6 +290,58 @@ export default function AdminDashboardClient({
       </header>
 
       <main className="max-w-4xl mx-auto px-4 pt-5 space-y-5">
+        <section
+          className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+            isOffline
+              ? 'bg-stone-900 text-amber-50 border-stone-700'
+              : 'bg-white text-[#2D180A] border-amber-200 shadow-xs'
+          }`}
+        >
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  isOffline ? 'bg-amber-400' : 'bg-[#1E5631] animate-pulse'
+                }`}
+              />
+              <h2 className="text-sm font-black tracking-tight">
+                {isOffline ? 'Store Is Offline (Closed)' : 'Store Is Open'}
+              </h2>
+            </div>
+            <p
+              className={`text-xs ${
+                isOffline ? 'text-stone-300' : 'text-[#78533A]'
+              }`}
+            >
+              {isOffline
+                ? 'Visitors see an offline popup on every load and cannot place orders, while still browsing the menu.'
+                : 'Turn on offline mode when closed to pause orders and show a friendly popup on every load.'}
+            </p>
+            {offlineError && (
+              <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5 mt-2">
+                {offlineError}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={savingOffline}
+            onClick={handleToggleOfflineMode}
+            className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer disabled:opacity-60 ${
+              isOffline
+                ? 'bg-[#1E5631] hover:bg-[#174326] text-white'
+                : 'bg-[#3B1F0E] hover:bg-[#2D180A] text-amber-50'
+            }`}
+          >
+            {savingOffline
+              ? 'Saving...'
+              : isOffline
+              ? 'Reopen Store'
+              : 'Switch to Offline Mode'}
+          </button>
+        </section>
+
         <div className="flex gap-2">
           <button
             type="button"

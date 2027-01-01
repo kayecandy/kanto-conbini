@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseEnv } from '@/lib/supabase/env';
 import {
+  isAdminUser,
   normalizeUsername,
   usernameToAuthEmail,
   validateUsername,
@@ -58,6 +59,19 @@ export async function placeOrderAction(input: CreateOrderInput) {
   }
 
   const supabase = await createClient();
+
+  // Respect store offline mode if store_settings exists
+  const { data: settingsRow } = await supabase
+    .from('store_settings')
+    .select('is_offline')
+    .eq('id', 1)
+    .maybeSingle();
+  if (settingsRow?.is_offline) {
+    return {
+      success: false,
+      error: 'The store is currently offline. Ordering will reopen once we are back.',
+    };
+  }
 
   let {
     data: { user },
@@ -410,6 +424,52 @@ export async function toggleProductFieldAction(
   revalidatePath('/');
   revalidatePath('/admin');
   return { success: true };
+}
+
+export async function updateStoreOfflineModeAction(isOffline: boolean): Promise<{
+  success: boolean;
+  isOffline?: boolean;
+  error?: string;
+}> {
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Database is not connected.' };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminUser(user)) {
+    return { success: false, error: 'Only admins can update store status.' };
+  }
+
+  const { error } = await supabase.from('store_settings').upsert(
+    {
+      id: 1,
+      is_offline: isOffline,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' }
+  );
+
+  if (error) {
+    const missingTable =
+      error.code === '42P01' ||
+      error.code === 'PGRST205' ||
+      error.message.toLowerCase().includes('store_settings');
+    return {
+      success: false,
+      error: missingTable
+        ? 'Please run the store_settings SQL migration in Supabase SQL Editor first.'
+        : error.message,
+    };
+  }
+
+  revalidatePath('/');
+  revalidatePath('/admin');
+  return { success: true, isOffline };
 }
 
 export async function addProductAction(formData: {

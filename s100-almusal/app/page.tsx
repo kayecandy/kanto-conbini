@@ -24,25 +24,36 @@ export default async function HomePage() {
   let isAdmin = false;
   let userId: string | null = null;
   let hasNetworkError = false;
+  let isStoreOffline = false;
 
   if (isConfigured) {
     try {
       const supabase = await createClient();
 
-      const [productsRes, wishlistRes, reviewsRes, authRes] = await Promise.all([
-        supabase
-          .from('products')
-          .select('*')
-          .order('sort_order', { ascending: true })
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('wishlist_items')
-          .select('*')
-          .order('votes', { ascending: false })
-          .limit(15),
-        supabase.from('product_reviews').select('product_id, rating'),
-        supabase.auth.getUser(),
-      ]);
+      const [productsRes, wishlistRes, reviewsRes, authRes, settingsRes] =
+        await Promise.all([
+          supabase
+            .from('products')
+            .select('*')
+            .order('sort_order', { ascending: true })
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('wishlist_items')
+            .select('*')
+            .order('votes', { ascending: false })
+            .limit(15),
+          supabase.from('product_reviews').select('product_id, rating'),
+          supabase.auth.getUser(),
+          supabase
+            .from('store_settings')
+            .select('is_offline')
+            .eq('id', 1)
+            .maybeSingle(),
+        ]);
+
+      if (!settingsRes.error && settingsRes.data) {
+        isStoreOffline = Boolean(settingsRes.data.is_offline);
+      }
 
       const dbProducts = productsRes.data;
       const dbWishlist = wishlistRes.data;
@@ -135,6 +146,7 @@ export default async function HomePage() {
       initialUserId={userId}
       isSupabaseConnected={isConfigured}
       hasNetworkError={hasNetworkError}
+      initialIsOffline={isStoreOffline}
       paymentConfig={paymentConfig}
     />
   );

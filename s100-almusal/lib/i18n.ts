@@ -7,6 +7,11 @@ export const LANGUAGE_STORAGE_KEY = 'sinag_s100_lang';
 export interface StorefrontCopy {
   storeTag: string;
   openNow: string;
+  closedNow: string;
+  offlinePopupTitle: string;
+  offlinePopupBody: string;
+  offlinePopupCta: string;
+  offlineCheckoutNote: string;
   adminLink: string;
   heroFreeDelivery: string;
   heroEta: string;
@@ -302,6 +307,13 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
   en: {
     storeTag: 'Breakfast & Pantry',
     openNow: 'Open Now',
+    closedNow: 'Closed',
+    offlinePopupTitle: 'Store Is Currently Offline',
+    offlinePopupBody:
+      'We’re closed right now, so ordering is paused — but feel free to explore the site and browse our menu!',
+    offlinePopupCta: 'Explore the Site',
+    offlineCheckoutNote:
+      'The store is currently offline. Ordering will reopen once we’re back.',
     adminLink: 'Kitchen Admin',
     heroFreeDelivery: '🛵 Free Delivery Right to Your Unit Door',
     heroEta: '15–20 mins • Towers 1, 2 & 3',
@@ -654,6 +666,13 @@ export const STOREFRONT_COPY: Record<Language, StorefrontCopy> = {
   tl: {
     storeTag: 'Almusal & Tindahan',
     openNow: 'Bukas Na',
+    closedNow: 'Sarado',
+    offlinePopupTitle: 'Offline Muna ang Tindahan',
+    offlinePopupBody:
+      'Sarado kami ngayon kaya naka-pause muna ang pag-order — pero feel free na i-explore ang site at tingnan ang menu namin!',
+    offlinePopupCta: 'I-explore ang Site',
+    offlineCheckoutNote:
+      'Offline muna ang tindahan. Bubukas muli ang pag-order kapag balik na kami.',
     adminLink: 'Kusina Admin',
     heroFreeDelivery: '🛵 Libre Hatid Hanggang Pinto ng Unit',
     heroEta: '15–20 mins • Towers 1, 2 & 3',

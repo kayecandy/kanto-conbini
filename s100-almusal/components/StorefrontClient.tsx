@@ -83,6 +83,7 @@ import ReviewImageUploader, {
 import LiveChatWidget, { LiveChatTrigger } from '@/components/LiveChatWidget';
 import BreakfastCard from '@/components/BreakfastCard';
 import SariSariCard from '@/components/SariSariCard';
+import StoreClosedIcon from '@/components/StoreClosedIcon';
 import { createClient } from '@/lib/supabase/client';
 import { useLockBodyScroll } from '@/lib/useLockBodyScroll';
 import {
@@ -102,6 +103,7 @@ interface StorefrontClientProps {
   initialUserId?: string | null;
   isSupabaseConnected: boolean;
   hasNetworkError?: boolean;
+  initialIsOffline?: boolean;
   paymentConfig: {
     gcashNumber: string;
     gcashName: string;
@@ -127,11 +129,14 @@ export default function StorefrontClient({
   initialUserId = null,
   isSupabaseConnected,
   hasNetworkError = false,
+  initialIsOffline = false,
   paymentConfig,
 }: StorefrontClientProps) {
   const router = useRouter();
   const [language, setLanguage] = useState<Language>('tl');
   const [showLanguageModal, setShowLanguageModal] = useState(false);
+  const [isStoreOffline, setIsStoreOffline] = useState(initialIsOffline);
+  const [showOfflineModal, setShowOfflineModal] = useState(initialIsOffline);
 
   // Customer Account & Orders State
   const [isLoggedIn, setIsLoggedIn] = useState(initialIsLoggedIn);
@@ -279,6 +284,7 @@ export default function StorefrontClient({
 
   const isAnyModalOpen =
     showLanguageModal ||
+    (showOfflineModal && !showLanguageModal) ||
     Boolean(customizingProduct) ||
     checkoutStep !== null ||
     isWishlistOpen ||
@@ -302,6 +308,44 @@ export default function StorefrontClient({
   useEffect(() => {
     setProfile(initialProfile);
   }, [initialProfile]);
+
+  useEffect(() => {
+    setIsStoreOffline(initialIsOffline);
+    if (initialIsOffline) {
+      setShowOfflineModal(true);
+    } else {
+      setShowOfflineModal(false);
+    }
+  }, [initialIsOffline]);
+
+  // Live Realtime updates when store offline status is toggled
+  useEffect(() => {
+    if (!isSupabaseConnected) return;
+    const supabase = createClient();
+    const channel = supabase
+      .channel('storefront-store-settings')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'store_settings',
+          filter: 'id=eq.1',
+        },
+        (payload) => {
+          const nextOffline = Boolean(
+            (payload.new as { is_offline?: boolean } | null)?.is_offline
+          );
+          setIsStoreOffline(nextOffline);
+          setShowOfflineModal(nextOffline);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isSupabaseConnected]);
 
   // Live Realtime status updates for the customer's active orders
   useEffect(() => {
@@ -815,7 +859,7 @@ export default function StorefrontClient({
   }
 
   function handleProceedFromCart() {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || isStoreOffline) return;
     setOrderError(null);
     setAuthStepError(null);
     setAddressStepError(null);
@@ -879,6 +923,10 @@ export default function StorefrontClient({
 
   function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (isStoreOffline) {
+      setOrderError(t.offlineCheckoutNote);
+      return;
+    }
     setOrderError(null);
 
     const isToPayOrder = paymentMethod !== 'cod' && payLater;
@@ -1067,9 +1115,21 @@ export default function StorefrontClient({
                   <span className="hidden sm:inline-block text-[11px] font-bold text-orange-800 bg-orange-100 px-2 py-0.5 rounded-md">
                     {t.storeTag}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold bg-[#E9F5EC] text-[#1E5631] border border-[#B7DFC2] px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#1E5631] animate-pulse" />
-                    {t.openNow}
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap border ${
+                      isStoreOffline
+                        ? 'bg-stone-100 text-stone-700 border-stone-300'
+                        : 'bg-[#E9F5EC] text-[#1E5631] border-[#B7DFC2]'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isStoreOffline
+                          ? 'bg-stone-500'
+                          : 'bg-[#1E5631] animate-pulse'
+                      }`}
+                    />
+                    {isStoreOffline ? t.closedNow : t.openNow}
                   </span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-[#78533A] flex items-center gap-1 mt-0.5 truncate">
@@ -2553,13 +2613,24 @@ export default function StorefrontClient({
                   </div>
                 </div>
 
+                {isStoreOffline && (
+                  <p className="text-xs font-semibold text-stone-700 bg-stone-100 border border-stone-200 rounded-xl px-3 py-2 text-center">
+                    {t.offlineCheckoutNote}
+                  </p>
+                )}
+
                 <button
                   type="button"
+                  disabled={isStoreOffline}
                   onClick={handleProceedFromCart}
-                  className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-50 disabled:cursor-not-allowed text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>{t.cartCheckoutBtn(cartSubtotal)}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span>
+                    {isStoreOffline
+                      ? t.closedNow
+                      : t.cartCheckoutBtn(cartSubtotal)}
+                  </span>
+                  {!isStoreOffline && <ArrowRight className="w-4 h-4" />}
                 </button>
               </div>
             )}
@@ -3312,12 +3383,20 @@ export default function StorefrontClient({
                 </p>
               )}
 
+              {isStoreOffline && (
+                <p className="text-xs font-semibold text-stone-700 bg-stone-100 border border-stone-200 rounded-xl p-2.5">
+                  {t.offlineCheckoutNote}
+                </p>
+              )}
+
               <button
                 type="submit"
-                disabled={isPending || cart.length === 0}
-                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isPending || cart.length === 0 || isStoreOffline}
+                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] disabled:opacity-60 disabled:cursor-not-allowed text-white font-black py-3.5 rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
-                {isPending
+                {isStoreOffline
+                  ? t.closedNow
+                  : isPending
                   ? t.submittingOrder
                   : t.submitOrder(cartSubtotal)}
               </button>
@@ -3424,6 +3503,58 @@ export default function StorefrontClient({
                   {t.backToMenu}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Store Offline Mode Popup (shown every time the site loads while closed) */}
+      {showOfflineModal && !showLanguageModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="offline-modal-title"
+          onClick={() => setShowOfflineModal(false)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl border border-amber-200 relative"
+          >
+            <div className="h-2 w-full bg-[repeating-linear-gradient(90deg,#3B1F0E_0px,#3B1F0E_24px,#78533A_24px,#78533A_48px,#D97706_48px,#D97706_72px)]" />
+            <button
+              type="button"
+              onClick={() => setShowOfflineModal(false)}
+              aria-label="Close"
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-amber-100/70 hover:bg-amber-200/80 text-[#5C3A21] flex items-center justify-center cursor-pointer transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="px-6 pt-5 pb-6 text-center space-y-4">
+              <div className="mx-auto flex items-center justify-center">
+                <StoreClosedIcon size={148} ariaLabel={t.offlinePopupTitle} />
+              </div>
+
+              <div className="space-y-1.5">
+                <h2
+                  id="offline-modal-title"
+                  className="font-black text-xl text-[#2D180A] tracking-tight"
+                >
+                  {t.offlinePopupTitle}
+                </h2>
+                <p className="text-sm text-[#5C3A21] leading-relaxed">
+                  {t.offlinePopupBody}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowOfflineModal(false)}
+                className="w-full bg-[#C84B11] hover:bg-[#A93D0B] text-white font-black py-3 rounded-2xl text-sm shadow-md transition cursor-pointer"
+              >
+                {t.offlinePopupCta}
+              </button>
             </div>
           </div>
         </div>

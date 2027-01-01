@@ -12,6 +12,7 @@ export default async function AdminPage() {
   const { isConfigured } = getSupabaseEnv();
   let orders: OrderRecord[] = [];
   let products: Product[] = FALLBACK_PRODUCTS;
+  let isStoreOffline = false;
 
   if (isConfigured) {
     const supabase = await createClient();
@@ -26,17 +27,27 @@ export default async function AdminPage() {
       redirect('/');
     }
 
-    const [{ data: dbOrders }, { data: dbProducts }] = await Promise.all([
-      supabase
-        .from('orders')
-        .select('*, order_items(id, product_name, unit_price, quantity, options)')
-        .order('created_at', { ascending: false })
-        .limit(50),
-      supabase
-        .from('products')
-        .select('*')
-        .order('sort_order', { ascending: true }),
-    ]);
+    const [{ data: dbOrders }, { data: dbProducts }, settingsRes] =
+      await Promise.all([
+        supabase
+          .from('orders')
+          .select('*, order_items(id, product_name, unit_price, quantity, options)')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('products')
+          .select('*')
+          .order('sort_order', { ascending: true }),
+        supabase
+          .from('store_settings')
+          .select('is_offline')
+          .eq('id', 1)
+          .maybeSingle(),
+      ]);
+
+    if (!settingsRes.error && settingsRes.data) {
+      isStoreOffline = Boolean(settingsRes.data.is_offline);
+    }
 
     if (dbOrders) {
       orders = dbOrders.map((o) => ({
@@ -58,6 +69,7 @@ export default async function AdminPage() {
       initialOrders={orders}
       initialProducts={products}
       isSupabaseConnected={isConfigured}
+      initialIsOffline={isStoreOffline}
     />
   );
 }
