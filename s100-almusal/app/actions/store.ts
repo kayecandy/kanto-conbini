@@ -17,7 +17,9 @@ import {
   ProductCategory,
   ProductRatingSummary,
   ProductReview,
+  SariSariSubcategoryValue,
 } from '@/lib/types';
+import { isSariSariSubcategoryValue } from '@/lib/sariSari';
 
 function generateOrderCode(): string {
   const randomDigits = Math.floor(1000 + Math.random() * 9000);
@@ -478,18 +480,40 @@ export async function addProductAction(formData: {
   description_tl?: string;
   price: number;
   category: ProductCategory;
+  subcategory?: SariSariSubcategoryValue | null;
   emoji: string;
   image_url?: string | null;
   modal_image_url?: string | null;
   is_coming_soon: boolean;
 }) {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminUser(user)) {
+    return { success: false, error: 'Only admins can add products.' };
+  }
+
+  let resolvedSubcategory: SariSariSubcategoryValue | null = null;
+  if (formData.category === 'sari_sari') {
+    if (formData.subcategory != null) {
+      if (!isSariSariSubcategoryValue(formData.subcategory)) {
+        return { success: false, error: 'Invalid subcategory.' };
+      }
+      resolvedSubcategory = formData.subcategory;
+    } else {
+      resolvedSubcategory = 'pantry';
+    }
+  }
+
   const { error } = await supabase.from('products').insert({
     name: formData.name.trim(),
     description: formData.description.trim(),
     description_tl: (formData.description_tl || formData.description).trim(),
     price: formData.price,
     category: formData.category,
+    subcategory: resolvedSubcategory,
     emoji: formData.emoji || '🍳',
     image_url: formData.image_url || null,
     modal_image_url: formData.modal_image_url || null,
@@ -500,6 +524,39 @@ export async function addProductAction(formData: {
     in_stock: true,
     is_coming_soon: formData.is_coming_soon,
   });
+
+  if (error) return { success: false, error: error.message };
+  revalidatePath('/');
+  revalidatePath('/admin');
+  return { success: true };
+}
+
+export async function updateProductSubcategoryAction(
+  productId: string,
+  subcategory: SariSariSubcategoryValue | null
+): Promise<{ success: boolean; error?: string }> {
+  if (subcategory !== null && !isSariSariSubcategoryValue(subcategory)) {
+    return { success: false, error: 'Invalid subcategory.' };
+  }
+
+  const { isConfigured } = getSupabaseEnv();
+  if (!isConfigured) {
+    return { success: false, error: 'Database is not connected.' };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user || !isAdminUser(user)) {
+    return { success: false, error: 'Only admins can update subcategories.' };
+  }
+
+  const { error } = await supabase
+    .from('products')
+    .update({ subcategory })
+    .eq('id', productId);
 
   if (error) return { success: false, error: error.message };
   revalidatePath('/');

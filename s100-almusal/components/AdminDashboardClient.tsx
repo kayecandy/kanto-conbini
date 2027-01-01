@@ -9,6 +9,7 @@ import {
   OrderStatus,
   Product,
   ProductCategory,
+  SariSariSubcategoryValue,
 } from '@/lib/types';
 import {
   addProductAction,
@@ -16,8 +17,10 @@ import {
   updateOrderStatusAction,
   updateProductImageAction,
   updateProductModalImageAction,
+  updateProductSubcategoryAction,
   updateStoreOfflineModeAction,
 } from '@/app/actions/store';
+import { SARI_SARI_SUBCATEGORY_OPTIONS } from '@/lib/sariSari';
 import { formatOrderItemOptions } from '@/lib/options';
 import { FloatingInput } from '@/components/FloatingField';
 
@@ -64,11 +67,14 @@ export default function AdminDashboardClient({
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState<ProductCategory>('sari_sari');
+  const [subcategory, setSubcategory] =
+    useState<SariSariSubcategoryValue>('pantry');
   const [emoji, setEmoji] = useState('🍳');
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
   const [newModalImageFile, setNewModalImageFile] = useState<File | null>(null);
   const [uploadingProductId, setUploadingProductId] = useState<string | null>(null);
   const [uploadingModalProductId, setUploadingModalProductId] = useState<string | null>(null);
+  const [savingSubcategoryId, setSavingSubcategoryId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isComingSoon, setIsComingSoon] = useState(false);
 
@@ -148,6 +154,48 @@ export default function AdminDashboardClient({
     startTransition(async () => {
       await toggleProductFieldAction(productId, field, value);
     });
+  }
+
+  async function handleSubcategoryChange(
+    product: Product,
+    nextSubcategory: SariSariSubcategoryValue
+  ) {
+    const previous = product.subcategory ?? null;
+    if (previous === nextSubcategory) return;
+    setUploadError(null);
+    setSavingSubcategoryId(product.id);
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id ? { ...p, subcategory: nextSubcategory } : p
+      )
+    );
+    try {
+      const res = await updateProductSubcategoryAction(
+        product.id,
+        nextSubcategory
+      );
+      if (!res.success) {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === product.id ? { ...p, subcategory: previous } : p
+          )
+        );
+        setUploadError(res.error || 'Could not update subcategory.');
+      } else {
+        router.refresh();
+      }
+    } catch (err) {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === product.id ? { ...p, subcategory: previous } : p
+        )
+      );
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not update subcategory.'
+      );
+    } finally {
+      setSavingSubcategoryId(null);
+    }
   }
 
   async function uploadImageToStorage(file: File, slugHint: string): Promise<string> {
@@ -250,6 +298,7 @@ export default function AdminDashboardClient({
         description,
         price: Number(price),
         category,
+        subcategory: category === 'sari_sari' ? subcategory : null,
         emoji,
         image_url: imageUrl,
         modal_image_url: modalImageUrl,
@@ -259,9 +308,12 @@ export default function AdminDashboardClient({
         setName('');
         setDescription('');
         setPrice('');
+        setSubcategory('pantry');
         setNewImageFile(null);
         setNewModalImageFile(null);
         router.refresh();
+      } else {
+        setUploadError(res.error || 'Could not save product.');
       }
     });
   }
@@ -507,6 +559,22 @@ export default function AdminDashboardClient({
                   <option value="inumin">Barako &amp; Taho</option>
                   <option value="sari_sari">Sari-Sari Tindahan</option>
                 </select>
+                {category === 'sari_sari' && (
+                  <select
+                    value={subcategory}
+                    aria-label="Sari-Sari subcategory"
+                    onChange={(e) =>
+                      setSubcategory(e.target.value as SariSariSubcategoryValue)
+                    }
+                    className="sm:col-span-2 border border-amber-200 rounded-xl px-3 py-2 text-sm bg-white"
+                  >
+                    {SARI_SARI_SUBCATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.emoji} {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center">
                 <FloatingInput
@@ -605,9 +673,34 @@ export default function AdminDashboardClient({
                           • ₱{product.price}
                         </span>
                       </p>
-                      <p className="text-xs text-[#9C7254] font-semibold">
-                        {CATEGORY_LABELS[product.category]}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                        <p className="text-xs text-[#9C7254] font-semibold">
+                          {CATEGORY_LABELS[product.category]}
+                        </p>
+                        {product.category === 'sari_sari' && (
+                          <select
+                            aria-label={`Subcategory for ${product.name}`}
+                            value={product.subcategory || 'pantry'}
+                            disabled={
+                              !isSupabaseConnected ||
+                              savingSubcategoryId === product.id
+                            }
+                            onChange={(e) =>
+                              void handleSubcategoryChange(
+                                product,
+                                e.target.value as SariSariSubcategoryValue
+                              )
+                            }
+                            className="text-xs font-bold text-[#5C3A21] bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5 cursor-pointer disabled:opacity-60"
+                          >
+                            {SARI_SARI_SUBCATEGORY_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.emoji} {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
                     </div>
                   </div>
 

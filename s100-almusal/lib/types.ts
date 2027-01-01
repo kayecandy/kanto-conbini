@@ -1,5 +1,12 @@
 export type ProductCategory = 'silog' | 'inumin' | 'sari_sari';
 
+export type SariSariSubcategoryValue =
+  | 'drinks'
+  | 'noodles'
+  | 'pantry'
+  | 'personal_care'
+  | 'laundry';
+
 export type SunshineTower = 'Tower 1' | 'Tower 2' | 'Tower 3';
 
 export type PaymentMethod = 'cod' | 'gcash' | 'bank_transfer';
@@ -41,6 +48,7 @@ export interface Product {
   description_tl?: string;
   price: number;
   category: ProductCategory;
+  subcategory?: SariSariSubcategoryValue | null;
   emoji: string;
   image_url?: string | null;
   modal_image_url?: string | null;
